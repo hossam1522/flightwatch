@@ -1,0 +1,7 @@
+.git
+.github
+.venv
+.state
+tests
+docs
+*.sqlite3

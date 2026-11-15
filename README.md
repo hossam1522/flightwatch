@@ -1,0 +1,244 @@
+# ✈️ FlightWatch
+
+**Watch a route, not a browser tab.** Define the airports, an approximate date window and the price you are willing to pay — FlightWatch checks it on a schedule and messages you when a fare shows up.
+
+Zero dependencies. No scraping. No API key needed to start. Runs for free on GitHub Actions.
+
+[![tests](https://github.com/hossam/flightwatch/actions/workflows/tests.yml/badge.svg)](https://github.com/hossam/flightwatch/actions/workflows/tests.yml)
+[![python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)](pyproject.toml)
+[![dependencies](https://img.shields.io/badge/runtime%20dependencies-0-brightgreen)](pyproject.toml)
+[![license](https://img.shields.io/badge/license-MIT-black)](LICENSE)
+
+---
+
+## Why another fare watcher?
+
+Most of them want a subscription, an account, or your email. This one is a few thousand lines of standard-library Python you can read in an afternoon, run on a cron, and point at any provider you like.
+
+- **No dependencies.** `tomllib`, `sqlite3`, `urllib`, `argparse`. Nothing to `pip install`, nothing to break.
+- **No key to get started.** The Ryanair provider calls the same public JSON endpoint their own website uses. Add Travelpayouts or Amadeus when you want more airlines.
+- **It remembers.** Fares and alerts live in SQLite, so you get *"lowest price in 21 days"*, not the same fare six times a day.
+- **Runs free.** One GitHub Actions workflow, state cached between runs, alerts over Telegram/ntfy/Discord/webhook.
+- **Polite by design.** Sequential requests, retries with backoff, a pause between routes, and a cooldown between alerts.
+
+## What it looks like
+
+Real output from a run against live Ryanair data:
+
+```
+▸ Rome in February
+MAD → FCO  (Roma Fiumicino)
+🗓 Sun 21 Feb 2027 → Fri 26 Feb 2027 · 5 nights
+💸 €44.98 per traveller · within your €45.00 cap
+🛫 Ryanair FR5315 · departs 06:25
+🔎 https://www.google.com/travel/flights?q=Flights+from+MAD+to+FCO+on+2027-02-21+through+2027-02-26
+
+(dry run: 1 alert(s) not sent)
+1 alert · 1 fare checked · 1 watch · 0.6s
+```
+
+## How it works
+
+```
+config.toml ──▶ providers ──▶ filter (dates, route, budget, trip length)
+                                   │
+                                   ▼
+                        rank by price ──▶ compare with SQLite history
+                                   │
+                                   ▼
+                     new fare or real drop ──▶ Telegram / ntfy / Discord / webhook
+```
+
+Details, data model and the alert policy: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Quickstart
+
+```bash
+git clone https://github.com/hossam/flightwatch
+cd flightwatch
+
+pip install -e .                    # or: pipx install .
+flightwatch init                    # writes config.toml
+$EDITOR config.toml                 # set routes, dates, max price
+
+flightwatch check --dry-run         # see what it finds, send nothing
+flightwatch test-notify             # prove your channel works
+flightwatch check                   # for real
+```
+
+Python 3.11+ is the only requirement — there is nothing else to install. Editable install keeps the checkout live, so `git pull` updates the command. `python -m flightwatch …` works identically once installed.
+
+## Configuration
+
+`config.toml` — two sections: `[defaults]` and one `[[watch]]` per thing you want to track.
+
+```toml
+[defaults]
+currency = "EUR"
+providers = ["ryanair"]
+cooldown_hours = 12
+drop_percent = 15
+max_alerts = 3
+
+[[watch]]
+name = "Rome in February"
+from = "MAD"
+to = ["FCO", "CIA"]
+date_from = 2027-02-01
+date_to = 2027-02-28
+round_trip = true
+trip_days = [3, 5]
+max_price = 45
+
+[[watch]]
+name = "Surprise me from Madrid"   # no `to` = anywhere the provider flies
+from = "MAD"
+date_from = 2027-03-01
+date_to = 2027-03-31
+max_price = 25
+```
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `name` | string | `watch-<n>` | Label used in alerts and history |
+| `from` | IATA or list | **required** | Departure airport(s) |
+| `to` | IATA, list, `"ANY"` or omitted | anywhere | Destination(s) |
+| `date_from` / `date_to` | `YYYY-MM-DD` | **required** | Outbound departure window |
+| `max_price` | number | none | Per-traveller budget; omit for "any price" |
+| `round_trip` | bool | `false` | Require a return leg |
+| `trip_days` | int or `[min, max]` | none | Nights away; required with `round_trip` |
+| `providers` | list | `["ryanair"]` | Fare sources to query |
+| `cooldown_hours` | number | `12` | Quiet period between repeat alerts |
+| `drop_percent` | number | `15` | Minimum fall (vs last alert) to re-notify |
+| `max_alerts` | int | `3` | Cheapest N fares per watch per run |
+| `currency` | string | inherited | 3-letter code sent to providers |
+| `market` | string | `en-gb` | Provider market, for localized names |
+| `adults` | int | `1` | Travellers (Amadeus only; prices are per person) |
+| `state` | path | `.state/flightwatch.sqlite3` | SQLite file, relative to the config |
+
+Unknown keys are a hard error, with a suggestion: `maxprice` → *"did you mean 'max_price'?"*. A watcher that silently ignores a typo is worse than one that refuses to start.
+
+## Providers
+
+| Name | Key | Coverage | Status |
+|---|---|---|---|
+| `ryanair` | none | Live Ryanair fares, includes "anywhere" searches | Live, exercised in CI fixtures |
+| `travelpayouts` | `TRAVELPAYOUTS_TOKEN` | Cached fares, all airlines (Aviasales) | Live, needs a free token |
+| `amadeus` | `AMADEUS_CLIENT_ID`, `AMADEUS_CLIENT_SECRET` | Amadeus Self-Service offers, all airlines | Implemented and unit-tested; live use needs a free account |
+
+Adding a provider is one file and one registry line — see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#adding-a-provider).
+
+## Notifications
+
+Set whichever you want; every configured channel gets the alert, and one failing channel never blocks the others.
+
+| Channel | Environment |
+|---|---|
+| Telegram | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` |
+| ntfy | `NTFY_TOPIC`, optionally `NTFY_SERVER`, `NTFY_TOKEN` |
+| Discord | `DISCORD_WEBHOOK_URL` |
+| Generic webhook / Slack | `WEBHOOK_URL` (POSTs `{"text": ...}`) |
+
+```bash
+export TELEGRAM_BOT_TOKEN=123:abc TELEGRAM_CHAT_ID=42
+python -m flightwatch test-notify
+```
+
+## Run it for free, every hour
+
+1. Fork the repo.
+2. Add secrets under **Settings → Secrets and variables → Actions**: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (or `NTFY_TOPIC`, …).
+3. Edit `config.toml`, commit, done. [`.github/workflows/check.yml`](.github/workflows/check.yml) runs every two hours and on demand.
+
+State is carried between runs by `actions/cache`, so dedupe and price history survive. Prefer your own box? One cron line:
+
+```cron
+17 */2 * * * cd /srv/flightwatch && python -m flightwatch check >> watch.log 2>&1
+```
+
+## The alert policy
+
+Nobody wants a message per price tick, so a fare is only announced when:
+
+* **it is new** — this itinerary has never been announced, **or**
+* **it really fell** — at least `drop_percent` below the price you were last told about, and either `cooldown_hours` have passed or the fall is at least twice that threshold (a genuine crash skips the cooldown).
+
+Every run stores what it saw, which is what powers *"new low · previous best €51.20 (Mon 9 Feb)"*.
+
+## CLI
+
+```
+flightwatch init                     write a starter config.toml
+flightwatch check [-w NAME] [-n] [--json]
+flightwatch history [-w NAME] [--lows] [-n 15]
+flightwatch providers                what each source needs
+flightwatch doctor [--live]          validate config, state and channels
+flightwatch test-notify              send a sample alert
+```
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Ran fine, nothing to report |
+| `1` | Configuration or runtime failure |
+| `2` | Alerts were found — handy for `if` in scripts |
+
+`--json` prints a stable machine-readable report (`alerts[]`, `errors[]`, `delivered[]`), which is what the GitHub workflow and any integration should consume.
+
+## Project layout
+
+```
+src/flightwatch/
+  cli.py            argparse commands, exit codes, human/JSON output
+  config.py         TOML → validated immutable Watch objects
+  models.py         Watch, Fare, Alert (frozen dataclasses)
+  net.py            urllib + retries + gzip + timeouts
+  engine.py         fetch → filter → rank → decide → notify → record
+  store.py          SQLite: fares, alerts, runs
+  notify.py         plain-text rendering, chunking, channel fan-out
+  providers/        ryanair.py, travelpayouts.py, amadeus.py, base.py
+tests/              111 tests, fixtures captured from the real API
+docs/ARCHITECTURE.md
+```
+
+## Footprint
+
+Measured on a 1-vCPU box, one watch, one provider, 46 fares:
+
+```
+wall 0.18 s · peak RSS 29 MB · runtime dependencies 0
+```
+
+Most of that 29 MB is the CPython interpreter itself. Requests are sequential on purpose: no thread pool, no async runtime, no rate-limit drama.
+
+## Development
+
+```bash
+python -m unittest discover -s tests -t . -v   # 111 tests, no dependencies
+ruff check .                                   # lint
+ruff format --check .
+```
+
+The suite never touches the network: provider payloads are recorded fixtures, HTTP behaviour is tested with a stubbed `urlopen`, and the engine runs against a fake provider and a temp SQLite file.
+
+## Design notes and non-goals
+
+- **Prices are per traveller**, exactly as providers report them. No currency conversion, no baggage math.
+- **It does not book.** Every alert carries a Google Flights deep link so you finish on a site you trust.
+- **The Ryanair endpoint is undocumented.** It has been stable for years, but it is not a contract. If it changes, one file changes: `providers/ryanair.py`. Keep the polling interval sane (hours, not seconds) and use it for personal monitoring.
+- **No web UI.** A CLI plus cron is the whole product; anything else is someone else's project.
+- Alerts are plain text rather than Markdown on purpose — no escaping bugs, and every channel renders it.
+
+## Roadmap
+
+- [ ] More sources (Vueling, easyJet, Kiwi) behind the same `Provider` contract
+- [ ] `flightwatch watch` — a foreground loop with a `--interval` flag
+- [ ] Optional CSV export of price history
+- [ ] Alert when a *route* goes below its all-time low, even outside budget
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
+*Not affiliated with Ryanair, Travelpayouts or Amadeus. Providers' terms of use are your responsibility; this tool is built for low-frequency personal monitoring.*
+
+🇪🇸 [Léeme en español](README.es.md)

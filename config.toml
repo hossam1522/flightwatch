@@ -1,0 +1,58 @@
+# FlightWatch — example configuration
+#
+# Copy this file to config.toml and edit the watches. It holds no secrets:
+# tokens and webhooks come from environment variables (see README).
+#
+# Every key in [defaults] is inherited by each [[watch]] unless the watch
+# overrides it. Unknown keys are a hard error, so a typo fails loudly instead
+# of silently watching nothing.
+
+[defaults]
+currency = "EUR"
+providers = ["ryanair"]
+cooldown_hours = 12
+drop_percent = 15
+max_alerts = 3
+market = "es-es"
+
+# --- Weekend in Rome, round trip, 3-5 days, under 45 EUR -------------------
+[[watch]]
+name = "Rome in February"
+from = "MAD"
+to = ["FCO", "CIA"]
+date_from = 2027-02-01
+date_to = 2027-02-28
+round_trip = true
+trip_days = [3, 5]
+max_price = 45
+
+# --- Cheapest anywhere from Madrid, one way --------------------------------
+[[watch]]
+name = "Surprise me from Madrid"
+from = "MAD"
+# Omitting `to` (or using "ANY") means: anywhere the provider flies.
+date_from = 2027-03-01
+date_to = 2027-03-31
+max_price = 25
+
+# --- Two origins, one destination, longer stay -----------------------------
+[[watch]]
+name = "London from Andalusia"
+from = ["AGP", "SVQ"]
+to = "STN"
+date_from = 2027-04-01
+date_to = 2027-05-31
+round_trip = true
+trip_days = [2, 7]
+max_price = 60
+max_alerts = 5
+
+# --- A second provider (needs TRAVELPAYOUTS_TOKEN in the environment) ------
+# [[watch]]
+# name = "Anywhere in Europe, all airlines"
+# from = "MAD"
+# to = ["FCO", "LIS", "CDG"]
+# date_from = 2027-06-01
+# date_to = 2027-06-30
+# max_price = 80
+# providers = ["travelpayouts", "ryanair"]

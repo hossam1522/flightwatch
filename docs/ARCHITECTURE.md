@@ -1,0 +1,178 @@
+# Architecture
+
+FlightWatch is a batch job, not a service. One process starts, asks a few providers what they see, compares that with what it saw before, sends at most a few messages, writes the result down, and exits. Everything below follows from that.
+
+## Pipeline
+
+```
+             config.toml                       environment (secrets)
+                  │                                    │
+                  ▼                                    ▼
+            ┌──────────┐                        ┌─────────────┐
+            │ config.py│                        │  notify.py  │
+            └────┬─────┘                        └──────▲──────┘
+                 │ Watch objects                       │ rendered text
+                 ▼                                     │
+   ┌─────────────────────────────┐                     │
+   │ engine.run()                │                     │
+   │  for each watch:            │                     │
+   │    providers.search(watch)  │                     │
+   │    filter  (models.Watch)   │                     │
+   │    rank by price            │                     │
+   │    decide  ◀── store.py ────┼── history & alerts ─┘
+   │    record                   │
+   └─────────────────────────────┘
+```
+
+`engine.run()` is the only orchestrator. It knows nothing about any specific airline: providers are looked up in `providers.PROVIDERS` by the name written in the config.
+
+## Module responsibilities
+
+| Module | Owns | Never does |
+|---|---|---|
+| `config.py` | TOML parsing, defaults, validation | I/O other than reading the file |
+| `models.py` | `Watch`, `Fare`, `Alert`, formatting of money and dates | I/O, time, randomness |
+| `net.py` | HTTP with retries, timeouts, gzip | Know what an API means |
+| `providers/*` | One source: query → `list[Fare]` | Filter, rank, notify |
+| `engine.py` | Filtering, ranking, alert decisions, run bookkeeping | Parse provider payloads |
+| `store.py` | SQLite schema and queries | Business rules |
+| `notify.py` | Rendering, chunking, channel delivery | Deciding whether to alert |
+| `cli.py` | Argparse, exit codes, human/JSON output | Fetching or deciding |
+
+The boundary that matters: **providers are allowed to return junk** (fares outside the window, wrong currency, over budget). `Watch.allows()` is a pure function that decides what counts; the engine filters.
+
+## Data model
+
+```sql
+CREATE TABLE fares (        -- every fare that matched a watch, append-only
+  id, watch, provider, origin, destination,
+  departure, return_date, currency, price, airline, flight_number, seen_at
+);
+
+CREATE TABLE alerts (       -- one row per itinerary ever announced
+  watch, provider, origin, destination, departure, return_date,
+  currency, price, notified_at,
+  PRIMARY KEY (watch, provider, origin, destination, departure, return_date)
+);
+
+CREATE TABLE runs (         -- audit trail of scheduled runs
+  id, started_at, finished_at, fares_seen, alerts_sent, errors
+);
+```
+
+- `price` is stored as `TEXT` holding a decimal string: no float rounding in money, no schema drift if a provider adds sub-cent precision.
+- The alert primary key is the itinerary identity (`price` excluded, `currency` included). "Have I told the user about this flight?" is a primary-key lookup, not a heuristic.
+- `fares` is append-only and cheap: a 46-fare run with one watch adds a few dozen rows. Years of hourly checks stay in the low megabytes.
+- Empty `return_date` means one-way. SQLite has no `NULL` semantics to fight with in the composite key this way.
+
+## Alert policy
+
+Three inputs: the current price, the last price the user was told about, and the cheap/fair thresholds in the watch (`drop_percent`, `cooldown_hours`).
+
+| Situation | Decision |
+|---|---|
+| Itinerary never announced | **Alert** (`first`) |
+| Announced, price fell ≥ `drop_percent` and cooldown expired | **Alert** (`drop`) |
+| Announced, price fell ≥ `2 × drop_percent` inside cooldown | **Alert** (`drop`) — a crash is not noise |
+| Announced, price fell less than `drop_percent` | Stay quiet |
+| Announced, price rose or stayed | Stay quiet |
+
+Worked example with `drop_percent = 15`, `cooldown_hours = 12`:
+
+```
+09:00  €40.00  first time under budget        → alert   (alerts.price = 40.00)
+13:00  €39.00  -2.5%                          → quiet
+13:00  €30.00  -25%, 4h since last alert      → quiet (inside cooldown, < 30%)
+13:00  €20.00  -50%, twice the threshold      → alert   (alerts.price = 20.00)
+next day €19.00 -5% vs last alert             → quiet
+```
+
+`--dry-run` runs the entire pipeline including ranking, but writes neither alerts nor notifications: a rehearsal must not consume a real alert.
+
+## HTTP behaviour
+
+`net.request()` wraps `urllib` and adds only what an unattended job needs:
+
+- 20 s default timeout, 3 attempts, exponential backoff with jitter.
+- Retries on 408/425/429/5xx and transport errors; honours `Retry-After` (capped at 30 s).
+- 4xx other than 408/425/429 fails immediately — a bad query will not get better by asking again.
+- Sends a non-default `User-Agent` and honest `Accept` headers; handles gzip.
+- Everything raises `HttpError(status, url, body)`; providers translate that into `ProviderError` with their own name in the message.
+
+Failures are isolated per provider: one dead source adds a line to `RunResult.errors` and the run continues with the rest.
+
+## Adding a provider
+
+```python
+# src/flightwatch/providers/vueling.py
+from typing import ClassVar
+from ..models import Fare, Watch
+from .. import net
+from .base import Provider, ProviderError, google_flights_url
+
+
+class VuelingProvider(Provider):
+    name: ClassVar[str] = "vueling"
+    summary: ClassVar[str] = "Whatever this source covers."
+    env_vars: ClassVar[tuple[str, ...]] = ()      # "needs these variables"
+    requires_destination: ClassVar[bool] = True   # set False to support "anywhere"
+
+    def search(self, watch: Watch) -> list[Fare]:
+        self._require_destinations(watch)
+        try:
+            payload = net.get_json("https://…/fares", params={"from": watch.origins[0]})
+        except net.HttpError as exc:
+            raise ProviderError(f"vueling: {exc}") from exc
+        return [
+            Fare(
+                provider=self.name,
+                origin=…, destination=…,
+                departure=…, price=…, currency=watch.currency,
+                booking_url=google_flights_url(…),
+            )
+        ]
+```
+
+Then register it:
+
+```python
+# src/flightwatch/providers/__init__.py
+PROVIDERS = {p.name: p for p in (RyanairProvider, TravelpayoutsProvider, AmadeusProvider, VuelingProvider)}
+```
+
+Rules for a provider: return fares, do not filter by budget or dates (the engine does that), do not retry on your own, raise `ProviderError` with a readable reason, and never print.
+
+## Testing strategy
+
+111 tests, no network, no fixtures that drift:
+
+| Layer | How it is tested |
+|---|---|
+| `config` | Valid/invalid TOML documents parsed in memory; error messages asserted |
+| `models` | Pure functions: `allows()` matrix, `trip_days`, money formatting |
+| `providers` | Parsing real captured payloads (`tests/fixtures/`); queries asserted via patched `net.get_json` |
+| `net` | Stubbed `urlopen`: retry counts, `Retry-After`, gzip, non-retryable 4xx, invalid JSON |
+| `store` | Real SQLite in a temp dir: upserts, cutoffs, history |
+| `engine` | Fake provider + temp state: first alert, dedupe, cooldown, crash, dry run, provider failure |
+| `cli` | Exit codes 0/1/2, JSON schema, `init`/`doctor`/`test-notify` behaviour |
+
+The three Ryanair fixtures are captured from the live endpoint, which is what keeps the parser honest without making CI depend on the airline.
+
+## Decisions
+
+**Why no async?** A run makes 1–6 requests and takes ~0.2 s. An event loop would add a dependency and rate-limit complexity for no measurable gain. Sequential requests are also the polite thing to do.
+
+**Why SQLite?** Dedupe needs durable state; a cache would lose alert history and re-notify after eviction. SQLite is in the standard library, survives crashes, and the whole database is one file you can delete.
+
+**Why TOML?** `tomllib` ships with Python 3.11+, supports comments, real dates and arrays of tables — exactly this config's shape. JSON has no comments; YAML needs a dependency.
+
+**Why plain-text alerts?** Markdown/HTML escaping across Telegram, Discord, Slack, ntfy and email is a bug farm. Emoji and line breaks are enough structure.
+
+**Why does the workflow treat exit code 2 as success?** Alerts are the normal outcome of a healthy run; a red check every time a cheap flight appears would train the user to ignore CI.
+
+## Known limitations
+
+- Amadeus takes fixed dates, so `amadeus` samples the window (`SAMPLE_DATES = 3`) instead of enumerating days. Budget the free quota accordingly.
+- Travelpayouts serves cached prices; fine for watching, not for last-minute decisions.
+- No currency conversion: if a provider cannot quote in the watch currency, its fares are dropped.
+- The Ryanair endpoint is undocumented. When it changes, only `providers/ryanair.py` needs to change — that is the point of the provider boundary.
