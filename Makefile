@@ -18,7 +18,7 @@ format:
 	ruff format .
 
 dry-run:
-	python3 -m flightwatch check --dry-run -v
+	PYTHONPATH=src python3 -m flightwatch check --dry-run -v
 
 clean:
 	rm -rf .state .ruff_cache **/__pycache__ build dist *.egg-info
