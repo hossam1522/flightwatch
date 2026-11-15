@@ -1,0 +1,95 @@
+{
+ "arrivalAirportCategories": null,
+ "fares": [
+  {
+   "outbound": {
+    "departureAirport": {
+     "countryName": "Spain",
+     "iataCode": "MAD",
+     "name": "Madrid",
+     "seoName": "madrid",
+     "city": {
+      "code": "MADRID",
+      "countryCode": "es",
+      "name": "Madrid"
+     }
+    },
+    "arrivalAirport": {
+     "countryName": "Italy",
+     "iataCode": "FCO",
+     "name": "Rome Fiumicino",
+     "seoName": "rome-fiumicino",
+     "city": {
+      "code": "ROME",
+      "countryCode": "it",
+      "macCode": "ROM",
+      "name": "Rome"
+     }
+    },
+    "departureDate": "2027-02-21T06:25:00",
+    "arrivalDate": "2027-02-21T08:50:00",
+    "price": {
+     "value": 20.99,
+     "valueMainUnit": "20",
+     "valueFractionalUnit": "99",
+     "currencyCode": "EUR",
+     "currencySymbol": "€"
+    },
+    "flightKey": "FR~5315~ ~~MAD~02/21/2027 06:25~FCO~02/21/2027 08:50~~",
+    "flightNumber": "FR5315",
+    "previousPrice": null,
+    "priceUpdated": 1794724905000
+   },
+   "inbound": {
+    "departureAirport": {
+     "countryName": "Italy",
+     "iataCode": "FCO",
+     "name": "Rome Fiumicino",
+     "seoName": "rome-fiumicino",
+     "city": {
+      "code": "ROME",
+      "countryCode": "it",
+      "macCode": "ROM",
+      "name": "Rome"
+     }
+    },
+    "arrivalAirport": {
+     "countryName": "Spain",
+     "iataCode": "MAD",
+     "name": "Madrid",
+     "seoName": "madrid",
+     "city": {
+      "code": "MADRID",
+      "countryCode": "es",
+      "name": "Madrid"
+     }
+    },
+    "departureDate": "2027-02-26T05:45:00",
+    "arrivalDate": "2027-02-26T08:20:00",
+    "price": {
+     "value": 23.99,
+     "valueMainUnit": "23",
+     "valueFractionalUnit": "99",
+     "currencyCode": "EUR",
+     "currencySymbol": "€"
+    },
+    "flightKey": "FR~5316~ ~~FCO~02/26/2027 05:45~MAD~02/26/2027 08:20~~",
+    "flightNumber": "FR5316",
+    "previousPrice": null,
+    "priceUpdated": 1794724560000
+   },
+   "summary": {
+    "price": {
+     "value": 44.98,
+     "valueMainUnit": "44",
+     "valueFractionalUnit": "98",
+     "currencyCode": "EUR",
+     "currencySymbol": "€"
+    },
+    "previousPrice": null,
+    "newRoute": false,
+    "tripDurationDays": 5
+   }
+  }
+ ]
+}

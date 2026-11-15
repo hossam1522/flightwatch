@@ -1,0 +1,105 @@
+{
+ "arrivalAirportCategories": null,
+ "fares": [
+  {
+   "outbound": {
+    "departureAirport": {
+     "countryName": "Spain",
+     "iataCode": "MAD",
+     "name": "Madrid",
+     "seoName": "madrid",
+     "city": {
+      "code": "MADRID",
+      "countryCode": "es",
+      "name": "Madrid"
+     }
+    },
+    "arrivalAirport": {
+     "countryName": "Morocco",
+     "iataCode": "AGA",
+     "name": "Agadir",
+     "seoName": "agadir",
+     "city": {
+      "code": "AGADIR",
+      "countryCode": "ma",
+      "name": "Agadir"
+     }
+    },
+    "departureDate": "2027-03-07T21:25:00",
+    "arrivalDate": "2027-03-07T22:45:00",
+    "price": {
+     "value": 22.49,
+     "valueMainUnit": "22",
+     "valueFractionalUnit": "49",
+     "currencyCode": "EUR",
+     "currencySymbol": "€"
+    },
+    "flightKey": "FR~3430~ ~~MAD~03/07/2027 21:25~AGA~03/07/2027 22:45~~",
+    "flightNumber": "FR3430",
+    "previousPrice": null,
+    "priceUpdated": 1794724360000
+   },
+   "summary": {
+    "price": {
+     "value": 22.49,
+     "valueMainUnit": "22",
+     "valueFractionalUnit": "49",
+     "currencyCode": "EUR",
+     "currencySymbol": "€"
+    },
+    "previousPrice": null,
+    "newRoute": false
+   }
+  },
+  {
+   "outbound": {
+    "departureAirport": {
+     "countryName": "Spain",
+     "iataCode": "MAD",
+     "name": "Madrid",
+     "seoName": "madrid",
+     "city": {
+      "code": "MADRID",
+      "countryCode": "es",
+      "name": "Madrid"
+     }
+    },
+    "arrivalAirport": {
+     "countryName": "Spain",
+     "iataCode": "ACE",
+     "name": "Lanzarote",
+     "seoName": "lanzarote",
+     "city": {
+      "code": "LANZAROTE",
+      "countryCode": "es",
+      "name": "Lanzarote"
+     }
+    },
+    "departureDate": "2027-03-03T06:00:00",
+    "arrivalDate": "2027-03-03T07:45:00",
+    "price": {
+     "value": 35.56,
+     "valueMainUnit": "35",
+     "valueFractionalUnit": "56",
+     "currencyCode": "EUR",
+     "currencySymbol": "€"
+    },
+    "flightKey": "FR~2017~ ~~MAD~03/03/2027 06:00~ACE~03/03/2027 07:45~~",
+    "flightNumber": "FR2017",
+    "previousPrice": null,
+    "priceUpdated": 1794725578000
+   },
+   "summary": {
+    "price": {
+     "value": 35.56,
+     "valueMainUnit": "35",
+     "valueFractionalUnit": "56",
+     "currencyCode": "EUR",
+     "currencySymbol": "€"
+    },
+    "previousPrice": null,
+    "newRoute": false
+   }
+  }
+ ]
+}

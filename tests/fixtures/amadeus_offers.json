@@ -1,0 +1,58 @@
+{
+  "data": [
+    {
+      "type": "flight-offer",
+      "id": "1",
+      "price": { "currency": "EUR", "total": "38.99", "base": "19.99", "grandTotal": "38.99" },
+      "itineraries": [
+        {
+          "duration": "PT2H25M",
+          "segments": [
+            {
+              "departure": { "iataCode": "MAD", "at": "2027-02-11T06:10:00" },
+              "arrival": { "iataCode": "FCO", "at": "2027-02-11T08:35:00" },
+              "carrierCode": "FR",
+              "number": "9602",
+              "duration": "PT2H25M",
+              "numberOfStops": 0
+            }
+          ]
+        },
+        {
+          "duration": "PT2H30M",
+          "segments": [
+            {
+              "departure": { "iataCode": "FCO", "at": "2027-02-15T08:25:00" },
+              "arrival": { "iataCode": "MAD", "at": "2027-02-15T10:55:00" },
+              "carrierCode": "FR",
+              "number": "9603",
+              "duration": "PT2H30M",
+              "numberOfStops": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "flight-offer",
+      "id": "2",
+      "price": { "currency": "EUR", "total": "61.40", "base": "40.00", "grandTotal": "61.40" },
+      "itineraries": [
+        {
+          "duration": "PT2H20M",
+          "segments": [
+            {
+              "departure": { "iataCode": "MAD", "at": "2027-02-11T15:30:00" },
+              "arrival": { "iataCode": "FCO", "at": "2027-02-11T17:50:00" },
+              "carrierCode": "IB",
+              "number": "3234",
+              "duration": "PT2H20M",
+              "numberOfStops": 0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "dictionaries": {}
+}

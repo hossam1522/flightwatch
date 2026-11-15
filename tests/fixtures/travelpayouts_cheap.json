@@ -1,0 +1,24 @@
+{
+ "success": true,
+ "currency": "eur",
+ "data": {
+  "FCO": {
+   "0": {
+    "price": 38,
+    "airline": "FR",
+    "flight_number": 9602,
+    "departure_at": "2027-02-11T06:10:00Z",
+    "return_at": "2027-02-15T08:25:00Z",
+    "expires_at": "2027-02-01T10:00:00Z"
+   },
+   "1": {
+    "price": 51,
+    "airline": "IB",
+    "flight_number": 3234,
+    "departure_at": "2027-02-17T11:40:00Z",
+    "return_at": "2027-02-21T19:05:00Z",
+    "expires_at": "2027-02-01T10:00:00Z"
+   }
+  }
+ }
+}
