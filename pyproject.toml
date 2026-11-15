@@ -51,6 +51,8 @@ where = ["src"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+# Markdown files contain illustrative code blocks, not modules to format.
+extend-exclude = ["docs", "*.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RET", "ARG", "PTH"]

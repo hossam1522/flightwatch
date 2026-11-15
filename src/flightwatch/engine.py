@@ -82,15 +82,24 @@ def run(
             channels = list(
                 transports if transports is not None else build_transports(env or os.environ)
             )
-            outcome: DispatchResult = dispatch(result.alerts, channels)
-            result.delivered, result.failed = outcome.delivered, outcome.failed
-            if not channels:
+            if channels:
+                outcome: DispatchResult = dispatch(result.alerts, channels)
+                result.delivered, result.failed = outcome.delivered, outcome.failed
+                if outcome.delivered:
+                    _remember(store, result)
+                else:
+                    # Nothing got through: leave the alerts unannounced so the next
+                    # run retries them instead of swallowing them.
+                    result.errors.append(
+                        "no channel delivered the alerts; they will be retried next run"
+                    )
+            else:
+                # Printing to stdout is the fallback channel, and it counts as told.
                 result.errors.append(
                     "alerts found but no notification channel configured: set TELEGRAM_BOT_TOKEN + "
                     "TELEGRAM_CHAT_ID, NTFY_TOPIC, DISCORD_WEBHOOK_URL or WEBHOOK_URL"
                 )
-            for alert in result.alerts:
-                store.record_alert(alert.watch_name, alert.fare, now=result.finished_at)
+                _remember(store, result)
         store.finish_run(
             run_id,
             fares_seen=result.fares_seen,
@@ -102,6 +111,11 @@ def run(
         if own_store:
             store.close()
     return result
+
+
+def _remember(store: Store, result: RunResult) -> None:
+    for alert in result.alerts:
+        store.record_alert(alert.watch_name, alert.fare, now=result.finished_at)
 
 
 def _select(config: Config, only: Sequence[str] | None) -> list[Watch]:

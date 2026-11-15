@@ -141,6 +141,23 @@ class EngineTest(unittest.TestCase):
         self.assertTrue(any("no notification channel" in error for error in result.errors))
 
     # -- persistence --------------------------------------------------------
+    def test_failed_delivery_keeps_the_alert_for_the_next_run(self) -> None:
+        def broken(_: str) -> None:
+            raise RuntimeError("telegram is down")
+
+        first = engine.run(
+            self.config, transports=[Transport("broken", broken, max_chars=4000)], env={}
+        )
+        self.assertEqual(len(first.alerts), 1)
+        self.assertEqual(first.delivered, [])
+        self.assertTrue(any("retried" in error for error in first.errors))
+        with Store(self.config.state_path) as store:
+            self.assertIsNone(store.last_alert("Rome", make_fare()))
+
+        second = self.run_once()
+        self.assertEqual(len(second.alerts), 1, "the alert must not be marked as sent")
+        self.assertEqual(second.delivered, ["capture"])
+
     def test_dry_run_announces_but_persists_nothing(self) -> None:
         first = self.run_once(dry_run=True)
         second = self.run_once(dry_run=True)
