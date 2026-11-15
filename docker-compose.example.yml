@@ -1,0 +1,22 @@
+# Self-hosted Telegram bot. Copy to docker-compose.yml, put TELEGRAM_BOT_TOKEN
+# in .env, and `docker compose up -d`.
+services:
+  bot:
+    build: .
+    image: flightwatch:latest
+    container_name: flightwatch-bot
+    restart: unless-stopped
+    command: ["bot", "--data-dir", "/data", "--interval", "120"]
+    env_file: .env
+    environment:
+      # Provider keys are optional; Ryanair needs none.
+      TRAVELPAYOUTS_TOKEN: ${TRAVELPAYOUTS_TOKEN:-}
+    volumes:
+      - ./data:/data
+    # Keep the container unprivileged and matched to the host user that owns ./data
+    user: "1001:1001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true

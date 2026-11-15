@@ -142,9 +142,39 @@ PROVIDERS = {p.name: p for p in (RyanairProvider, TravelpayoutsProvider, Amadeus
 
 Rules for a provider: return fares, do not filter by budget or dates (the engine does that), do not retry on your own, raise `ProviderError` with a readable reason, and never print.
 
+## The Telegram bot
+
+`flightwatch bot` is a second front-end over the same engine — not a fork of it. It adds three modules and reuses everything else.
+
+```
+Telegram ──getUpdates──▶ bot/app.py ──▶ bot/flow.py (draft → Watch)
+                              │
+                              ├──▶ bot/storage.py   users + subscriptions (bot.sqlite3)
+                              └──▶ engine.run()     per chat, one Store per chat
+                                        │
+                                        └──▶ Transport → sendMessage
+```
+
+**Threads.** The main thread long-polls `getUpdates` and runs the conversation. A daemon thread wakes every 60 s and calls `run_due_chats()`, which picks the chats whose `last_run_at + interval_minutes` has passed. Nothing else is concurrent, so no locks and no shared SQLite connection: `BotStore` opens one short-lived connection per operation, and each check gets its own `Store` for that chat's file.
+
+**Conversation.** `bot/flow.py` is a pure state machine — `Draft` plus `apply_text()` / `apply_callback()` returning the next draft or an error string. It knows nothing about Telegram, which is why the whole flow (month parsing, price parsing, airport resolution, cancel words) is tested without a token. `bot/app.py` only translates updates into calls on it and renders prompts.
+
+**Storage split.** Two kinds of state, deliberately separate:
+
+| File | Contents |
+|---|---|
+| `bot-data/bot.sqlite3` | `users` (chat, interval, last_run_at) and `watches` (chat, watch_id, spec JSON, active) |
+| `bot-data/chats/<chat_id>.sqlite3` | the engine's `fares` / `alerts` / `runs` tables for that chat |
+
+Splitting per chat means the watch name rendered in an alert is the human name (`MAD → FCO · mar 2027`), and dedupe is naturally scoped: two users watching the same route get their own alerts.
+
+**Polling, not webhooks.** Long polling needs no public URL, no TLS certificate and no reverse proxy — the whole bot is one outbound connection, which is what makes it runnable behind a home router. The cost is one process that stays up; the scheduler lives in that same process.
+
+**Localisation.** `notify.render_alert(alert, lang="es")`, `render_messages(..., lang=...)` and `dispatch(..., lang=...)` take a language; the bot passes `es`, the CLI keeps `en`. Dates are localised in `models.fmt_date(value, lang)`.
+
 ## Testing strategy
 
-111 tests, no network, no fixtures that drift:
+168 tests, no network, no fixtures that drift:
 
 | Layer | How it is tested |
 |---|---|
@@ -155,6 +185,9 @@ Rules for a provider: return fares, do not filter by budget or dates (the engine
 | `store` | Real SQLite in a temp dir: upserts, cutoffs, history |
 | `engine` | Fake provider + temp state: first alert, dedupe, cooldown, crash, dry run, provider failure |
 | `cli` | Exit codes 0/1/2, JSON schema, `init`/`doctor`/`test-notify` behaviour |
+| `bot/flow` | Month and price parsing, airport resolution, every conversation step |
+| `bot` end-to-end | A fake Telegram server (`tests/fake_telegram.py`) drives real `/new` → `/list` → `/check` flows through the bot object, plus a live polling-loop test |
+| `bot/api` | Keyboard/HTML encoding, truncation, offset handling, 429/error mapping |
 
 The three Ryanair fixtures are captured from the live endpoint, which is what keeps the parser honest without making CI depend on the airline.
 

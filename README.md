@@ -19,6 +19,7 @@ Most of them want a subscription, an account, or your email. This one is a few t
 - **No key to get started.** The Ryanair provider calls the same public JSON endpoint their own website uses. Add Travelpayouts or Amadeus when you want more airlines.
 - **It remembers.** Fares and alerts live in SQLite, so you get *"lowest price in 21 days"*, not the same fare six times a day.
 - **Runs free.** One GitHub Actions workflow, state cached between runs, alerts over Telegram/ntfy/Discord/webhook.
+- **Or run it as a Telegram bot.** `flightwatch bot` gives every user a private chat: create alerts with buttons, `/interval` to choose how often, alerts pushed to the chat. Self-hosted, one process, no web server.
 - **Polite by design.** Sequential requests, retries with backoff, a pause between routes, and a cooldown between alerts.
 
 ## What it looks like
@@ -144,6 +145,54 @@ export TELEGRAM_BOT_TOKEN=123:abc TELEGRAM_CHAT_ID=42
 python -m flightwatch test-notify
 ```
 
+## Telegram bot
+
+The repo ships a bot that wraps the same engine in a chat. Each user talks to it privately, creates watches with buttons, and gets alerts pushed into the chat — no app, no store, no account.
+
+```bash
+# 1. Talk to @BotFather in Telegram → /newbot → copy the token
+export TELEGRAM_BOT_TOKEN=123456:AAH…
+
+# 2. Run it (long polling, no public URL needed)
+python -m flightwatch bot --data-dir ./bot-data
+```
+
+Docker equivalent:
+
+```bash
+docker build -t flightwatch:latest .
+docker run -d --name flightwatch-bot --restart unless-stopped \
+  -e TELEGRAM_BOT_TOKEN=123456:AAH… \
+  -v "$PWD/bot-data:/data" flightwatch:latest bot --data-dir /data
+```
+
+What a user sees:
+
+```
+/new
+  ¿Desde qué aeropuerto sales?           → Madrid
+  ¿A dónde vamos?                        → Roma   (or «Donde sea»)
+  ¿Para qué mes?                         → marzo  (or pick from buttons)
+  ¿Presupuesto máximo por persona?       → 45
+  ¿Ida y vuelta o solo ida?              → [Solo ida] [3-5 noches] [6-8 noches]
+  ✅ Alerta guardada — MAD → FCO · mar 2027
+```
+
+| Command | What it does |
+|---|---|
+| `/new` | Create a watch step by step (airport names in Spanish are fine) |
+| `/list` | See your watches, pause/resume/search/delete each one |
+| `/check` | Run every active watch right now |
+| `/interval 60` | How often that chat is checked (30–1440 min) |
+| `/cancel`, `/help` | Stop a half-finished flow, or see the command list |
+
+Design notes that matter when you self-host it:
+
+- **One process, two threads.** Long polling for conversations, a scheduler thread that wakes every minute and checks the chats whose interval elapsed.
+- **Per-chat isolation.** Subscriptions live in `bot-data/bot.sqlite3`; fare history and alert dedupe live in `bot-data/chats/<chat_id>.sqlite3`. Two users watching the same route never share alert state, and no watch name leaks into another chat.
+- **Alerts in Spanish, CLI in English.** Rendering is localised (`lang="es"` for the bot); the CLI and webhooks stay English by default.
+- **Failures don't go silent.** An alert is only marked as announced when a channel accepted it, so a Telegram outage means a retry next cycle, not a lost fare.
+
 ## Run it for free, every hour
 
 1. Fork the repo.
@@ -174,6 +223,7 @@ flightwatch history [-w NAME] [--lows] [-n 15]
 flightwatch providers                what each source needs
 flightwatch doctor [--live]          validate config, state and channels
 flightwatch test-notify              send a sample alert
+flightwatch bot [--data-dir DIR] [--interval 120] [--once]
 ```
 
 | Exit code | Meaning |
@@ -194,9 +244,10 @@ src/flightwatch/
   net.py            urllib + retries + gzip + timeouts
   engine.py         fetch → filter → rank → decide → notify → record
   store.py          SQLite: fares, alerts, runs
-  notify.py         plain-text rendering, chunking, channel fan-out
+  notify.py         plain-text rendering (EN/ES), chunking, channel fan-out
   providers/        ryanair.py, travelpayouts.py, amadeus.py, base.py
-tests/              111 tests, fixtures captured from the real API
+  bot/              Telegram bot: api.py, flow.py, storage.py, airports.py, app.py
+tests/              168 tests, fixtures captured from the real API, fake Telegram server
 docs/ARCHITECTURE.md
 ```
 
@@ -213,7 +264,7 @@ Most of that 29 MB is the CPython interpreter itself. Requests are sequential on
 ## Development
 
 ```bash
-python -m unittest discover -s tests -t . -v   # 111 tests, no dependencies
+python -m unittest discover -s tests -t . -v   # 168 tests, no dependencies
 ruff check .                                   # lint
 ruff format --check .
 ```

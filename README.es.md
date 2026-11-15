@@ -82,6 +82,54 @@ Configura el canal que quieras por variables de entorno:
 
 Todos los canales configurados reciben el aviso; si uno falla, los demás siguen.
 
+## Bot de Telegram
+
+El repo trae un bot que envuelve el mismo motor en un chat: cada usuario crea sus alertas con botones y recibe los avisos ahí mismo. Sin app, sin tienda, sin registro.
+
+```bash
+# 1. Habla con @BotFather en Telegram → /newbot → copia el token
+export TELEGRAM_BOT_TOKEN=123456:AAH…
+
+# 2. Arráncalo (long polling, no necesita URL pública)
+python -m flightwatch bot --data-dir ./bot-data
+```
+
+Con Docker:
+
+```bash
+docker build -t flightwatch:latest .
+docker run -d --name flightwatch-bot --restart unless-stopped \
+  -e TELEGRAM_BOT_TOKEN=123456:AAH… \
+  -v "$PWD/bot-data:/data" flightwatch:latest bot --data-dir /data
+```
+
+Qué ve el usuario:
+
+```
+/new
+  ¿Desde qué aeropuerto sales?        → Madrid
+  ¿A dónde vamos?                     → Roma  (o «Donde sea»)
+  ¿Para qué mes?                      → marzo (o botón)
+  ¿Presupuesto máximo por persona?    → 45
+  ¿Ida y vuelta o solo ida?           → [Solo ida] [3-5 noches] [6-8 noches]
+  ✅ Alerta guardada — MAD → FCO · mar 2027
+```
+
+| Comando | Para qué |
+|---|---|
+| `/new` | Crear una alerta paso a paso (acepta ciudades, no hace falta el código) |
+| `/list` | Ver, pausar, buscar o borrar cada alerta |
+| `/check` | Buscar ya en todas las activas |
+| `/interval 60` | Cada cuántos minutos reviso ese chat (30–1440) |
+| `/cancel`, `/help` | Cancelar lo que estabas escribiendo / ver la ayuda |
+
+Detalles que importan si lo autohospedas:
+
+- **Un proceso, dos hilos**: long polling para las conversaciones y un hilo que cada minuto revisa los chats a los que les toca.
+- **Cada chat, aislado**: las suscripciones viven en `bot-data/bot.sqlite3`; el historial y el dedupe de precios, en `bot-data/chats/<chat_id>.sqlite3`. Dos personas vigilando la misma ruta no comparten estado.
+- **Avisos en español**, CLI en inglés por defecto.
+- **Nada se pierde**: una alerta solo se marca como enviada cuando un canal la acepta; si Telegram falla, se reintenta en el siguiente ciclo.
+
 ## Gratis cada dos horas
 
 1. Haz fork del repo.
@@ -110,6 +158,7 @@ flightwatch history [-w NOMBRE] [--lows]
 flightwatch providers                qué necesita cada fuente
 flightwatch doctor [--live]          valida config, estado y canales
 flightwatch test-notify              envía un aviso de prueba
+flightwatch bot [--data-dir DIR] [--interval 120] [--once]
 ```
 
 Códigos de salida: `0` todo bien, `1` error, `2` hay avisos (útil en scripts).
@@ -119,6 +168,6 @@ Códigos de salida: `0` todo bien, `1` error, `2` hay avisos (útil en scripts).
 - Los precios son **por persona**, tal y como los da el proveedor. Sin conversión de divisa ni equipaje.
 - No reserva: cada aviso lleva un enlace a Google Flights.
 - El endpoint de Ryanair es público pero no documentado; úsalo con cabeza (cada horas, no cada segundo) y para uso personal.
-- Tests: `python -m unittest discover -s tests -t . -v` (111 tests, sin red).
+- Tests: `python -m unittest discover -s tests -t . -v` (168 tests, sin red).
 
 Licencia MIT.
