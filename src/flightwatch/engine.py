@@ -1,0 +1,193 @@
+"""The pipeline: fetch → filter → decide → notify → record.
+
+Everything here is synchronous and boring on purpose. A run is a handful of
+HTTP calls and a few hundred rows in SQLite; there is nothing to gain from
+concurrency, and a lot to lose in politeness toward the providers.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
+from .config import Config
+from .models import Alert, Fare, Watch
+from .notify import DispatchResult, Transport, build_transports, dispatch
+from .providers import PROVIDERS, Provider
+from .store import Store, utcnow
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(slots=True)
+class RunResult:
+    """Everything that happened, so the CLI (and tests) can report honestly."""
+
+    started_at: datetime
+    finished_at: datetime
+    watches: int
+    fares_seen: int
+    alerts: list[Alert] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    dry_run: bool = False
+    delivered: list[str] = field(default_factory=list)
+    failed: list[tuple[str, str]] = field(default_factory=list)
+
+    @property
+    def duration_s(self) -> float:
+        return (self.finished_at - self.started_at).total_seconds()
+
+
+def run(
+    config: Config,
+    *,
+    only: Sequence[str] | None = None,
+    dry_run: bool = False,
+    store: Store | None = None,
+    transports: Sequence[Transport] | None = None,
+    env: Mapping[str, str] | None = None,
+) -> RunResult:
+    """Run every configured (or selected) watch once and notify about the hits."""
+    watches = _select(config, only)
+    started = utcnow()
+    own_store = store is None
+    store = store or Store(config.state_path)
+    run_id = store.start_run(now=started)
+    result = RunResult(
+        started_at=started, finished_at=started, watches=len(watches), fares_seen=0, dry_run=dry_run
+    )
+
+    try:
+        for watch in watches:
+            log.info("watching %s (%s)", watch.name, watch.route_label)
+            fares, errors = _collect(watch, env=env)
+            result.fares_seen += len(fares)
+            result.errors.extend(errors)
+
+            matching = [fare for fare in fares if watch.allows(fare)]
+            if matching:
+                store.record_fares(watch.name, matching, now=started)
+            log.info("  %d fares fetched, %d match the watch", len(fares), len(matching))
+
+            for fare in _rank(matching)[: watch.max_alerts]:
+                alert = _decide(store, watch, fare, now=started, run_started=started)
+                if alert is not None:
+                    result.alerts.append(alert)
+
+        result.finished_at = utcnow()
+        if result.alerts and not dry_run:
+            channels = list(
+                transports if transports is not None else build_transports(env or os.environ)
+            )
+            outcome: DispatchResult = dispatch(result.alerts, channels)
+            result.delivered, result.failed = outcome.delivered, outcome.failed
+            if not channels:
+                result.errors.append(
+                    "alerts found but no notification channel configured: set TELEGRAM_BOT_TOKEN + "
+                    "TELEGRAM_CHAT_ID, NTFY_TOPIC, DISCORD_WEBHOOK_URL or WEBHOOK_URL"
+                )
+            for alert in result.alerts:
+                store.record_alert(alert.watch_name, alert.fare, now=result.finished_at)
+        store.finish_run(
+            run_id,
+            fares_seen=result.fares_seen,
+            alerts_sent=len(result.alerts) if not dry_run else 0,
+            errors=result.errors,
+            now=result.finished_at,
+        )
+    finally:
+        if own_store:
+            store.close()
+    return result
+
+
+def _select(config: Config, only: Sequence[str] | None) -> list[Watch]:
+    if not only:
+        return list(config.watches)
+    return [config.by_name(name) for name in only]
+
+
+def _collect(watch: Watch, *, env: Mapping[str, str] | None) -> tuple[list[Fare], list[str]]:
+    """Ask every provider in the watch; a failing provider is data, not a crash."""
+    fares: list[Fare] = []
+    errors: list[str] = []
+    for name in watch.providers:
+        provider_cls = PROVIDERS.get(name)
+        if provider_cls is None:
+            errors.append(
+                f"{watch.name}: unknown provider {name!r} (known: {', '.join(sorted(PROVIDERS))})"
+            )
+            continue
+        provider: Provider = provider_cls(env=env)
+        try:
+            found = provider.search(watch)
+        except Exception as exc:  # noqa: BLE001 - one provider must not kill the run
+            errors.append(f"{watch.name}/{name}: {exc}")
+            log.warning("%s/%s failed: %s", watch.name, name, exc)
+            continue
+        log.info("  %s returned %d fares", name, len(found))
+        fares.extend(found)
+    return fares, errors
+
+
+def _rank(fares: list[Fare]) -> list[Fare]:
+    """Cheapest first; identical itineraries collapse, different providers do not."""
+    best: dict[tuple[str, ...], Fare] = {}
+    for fare in fares:
+        key = fare.identity()
+        current = best.get(key)
+        if current is None or fare.price < current.price:
+            best[key] = fare
+    return sorted(best.values(), key=lambda fare: (fare.price, fare.departure))
+
+
+def _decide(
+    store: Store,
+    watch: Watch,
+    fare: Fare,
+    *,
+    now: datetime,
+    run_started: datetime,
+) -> Alert | None:
+    """Alert on the first hit under budget, then only on a real drop.
+
+    Repeat policy, in plain words:
+
+    * Nothing announced yet for this itinerary → announce it.
+    * Announced before → announce again only if the price fell by at least
+      ``drop_percent``, and either ``cooldown_hours`` have passed or the drop is
+      at least twice the threshold (a genuine crash breaks the cooldown).
+    """
+    best = store.best_price(watch.name, fare, before=run_started)
+
+    last = store.last_alert(watch.name, fare)
+    if last is None:
+        return Alert(
+            watch=watch,
+            fare=fare,
+            reason="first",
+            best_price=best[0] if best else None,
+            best_at=best[1] if best else None,
+        )
+
+    last_price, last_at = last
+    if last_price <= 0:
+        return None
+    drop_pct = (last_price - fare.price) / last_price * 100
+    if drop_pct < watch.drop_percent:
+        return None
+    if now - last_at < timedelta(hours=watch.cooldown_hours) and drop_pct < 2 * watch.drop_percent:
+        log.debug("  holding %s: %.1f%% drop inside the cooldown window", fare.route, drop_pct)
+        return None
+    return Alert(
+        watch=watch,
+        fare=fare,
+        reason="drop",
+        previous_price=last_price,
+        previous_at=last_at,
+        best_price=best[0] if best and best[0] < last_price else None,
+        best_at=best[1] if best and best[0] < last_price else None,
+    )

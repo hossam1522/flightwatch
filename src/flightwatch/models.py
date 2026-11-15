@@ -1,0 +1,143 @@
+"""Domain types shared by the config, providers, engine and notifiers.
+
+Two objects matter here:
+
+* :class:`Watch` — what the user asked for (routes, date window, budget).
+* :class:`Fare`  — one concrete, bookable itinerary a provider found.
+
+Both are frozen dataclasses: nothing downstream mutates a fare, which keeps the
+alert/dedupe logic easy to reason about.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
+
+CURRENCY_SYMBOLS = {"EUR": "€", "USD": "$", "GBP": "£"}
+
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def fmt_money(value: Decimal, currency: str = "EUR") -> str:
+    """Format an amount the way a human reads it, without depending on locale."""
+    symbol = CURRENCY_SYMBOLS.get(currency.upper())
+    if symbol:
+        return f"{symbol}{value:,.2f}"
+    return f"{value:,.2f} {currency.upper()}"
+
+
+def fmt_date(value: date) -> str:
+    """Format a date as ``Fri 12 Feb 2027``."""
+    return f"{WEEKDAYS[value.weekday()]} {value.day} {MONTHS[value.month - 1]} {value.year}"
+
+
+@dataclass(frozen=True, slots=True)
+class Fare:
+    """A single itinerary a provider returned, normalised to one shape."""
+
+    provider: str
+    origin: str
+    destination: str
+    departure: date
+    price: Decimal
+    currency: str = "EUR"
+    return_date: date | None = None
+    destination_name: str | None = None
+    airline: str | None = None
+    flight_number: str | None = None
+    departure_time: str | None = None
+    booking_url: str | None = None
+
+    @property
+    def trip_days(self) -> int | None:
+        """Nights away, or ``None`` for a one-way fare."""
+        if self.return_date is None:
+            return None
+        return (self.return_date - self.departure).days
+
+    @property
+    def route(self) -> str:
+        return f"{self.origin} → {self.destination}"
+
+    def identity(self) -> tuple[str, str, str, str, str, str]:
+        """Stable key: the same flight on the same dates is one thing to track.
+
+        Price and booking URL are deliberately excluded — those are what move.
+        """
+        return (
+            self.provider,
+            self.origin,
+            self.destination,
+            self.departure.isoformat(),
+            self.return_date.isoformat() if self.return_date else "",
+            self.currency.upper(),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Watch:
+    """A standing question: any flight from here to there, then, under this?"""
+
+    name: str
+    origins: tuple[str, ...]
+    destinations: tuple[str, ...]
+    date_from: date
+    date_to: date
+    max_price: Decimal | None = None
+    currency: str = "EUR"
+    round_trip: bool = False
+    trip_days: tuple[int, int] | None = None
+    providers: tuple[str, ...] = ("ryanair",)
+    cooldown_hours: float = 12.0
+    drop_percent: float = 15.0
+    max_alerts: int = 3
+    market: str = "en-gb"
+    adults: int = 1
+
+    @property
+    def anywhere(self) -> bool:
+        return not self.destinations
+
+    @property
+    def route_label(self) -> str:
+        origins = "/".join(self.origins)
+        destinations = "/".join(self.destinations) if self.destinations else "anywhere"
+        return f"{origins} → {destinations}"
+
+    def allows(self, fare: Fare) -> bool:
+        """Does this fare answer the watch? Pure function, no I/O."""
+        if fare.origin.upper() not in self.origins:
+            return False
+        if self.destinations and fare.destination.upper() not in self.destinations:
+            return False
+        if not (self.date_from <= fare.departure <= self.date_to):
+            return False
+        if fare.currency.upper() != self.currency.upper():
+            return False
+        if self.round_trip and fare.return_date is None:
+            return False
+        if self.trip_days and fare.return_date is not None:
+            low, high = self.trip_days
+            if not low <= fare.trip_days <= high:  # type: ignore[operator]
+                return False
+        return not (self.max_price is not None and fare.price > self.max_price)
+
+
+@dataclass(frozen=True, slots=True)
+class Alert:
+    """A fare worth telling the user about, with the context to justify it."""
+
+    watch: Watch
+    fare: Fare
+    reason: str  # "first" (first time under budget) or "drop" (new low)
+    previous_price: Decimal | None = None
+    previous_at: datetime | None = None
+    best_price: Decimal | None = None
+    best_at: datetime | None = None
+
+    @property
+    def watch_name(self) -> str:
+        return self.watch.name
