@@ -139,6 +139,21 @@ def build_parser() -> argparse.ArgumentParser:
         "test-notify", parents=[common], help="send a sample alert to every configured channel"
     )
     test.set_defaults(handler=cmd_test_notify)
+
+    bot = sub.add_parser("bot", parents=[common], help="run the Telegram bot")
+    bot.add_argument(
+        "--data-dir", default=".", help="where the bot keeps its database (default: current dir)"
+    )
+    bot.add_argument(
+        "--interval", type=int, default=120, help="minutes between checks, 30-1440 (default: 120)"
+    )
+    bot.add_argument(
+        "--api-base", default=None, help="Telegram API base URL (default: https://api.telegram.org)"
+    )
+    bot.add_argument(
+        "--once", action="store_true", help="run one scheduling pass and exit, without polling"
+    )
+    bot.set_defaults(handler=cmd_bot)
     return parser
 
 
@@ -293,6 +308,43 @@ def cmd_test_notify(_args: argparse.Namespace) -> int:
 
 
 # -- helpers ---------------------------------------------------------------
+def cmd_bot(args: argparse.Namespace) -> int:
+    """Run the Telegram bot (long polling) or a single scheduling pass."""
+    from .bot.app import Bot
+
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    try:
+        bot = Bot(
+            token or None,
+            data_dir=args.data_dir,
+            interval_minutes=args.interval,
+            api_base=args.api_base,
+        )
+    except ValueError as exc:
+        print(f"bot: {exc}", file=sys.stderr)
+        print(
+            "Crea un bot con @BotFather (/newbot) y exporta TELEGRAM_BOT_TOKEN=123456:AAH…",
+            file=sys.stderr,
+        )
+        return EXIT_ERROR
+
+    if args.once:
+        ran = bot.run_due_chats(force=True)
+        counts = bot.store.counts()
+        print(
+            f"{ran} chat(s) revisados · {counts['users']} usuarios · "
+            f"{counts['watches']} alertas activas"
+        )
+        return EXIT_OK
+
+    print("FlightWatch bot arrancando… Ctrl-C para parar", file=sys.stderr)
+    try:
+        bot.run()
+    except KeyboardInterrupt:
+        print("\nHasta luego.", file=sys.stderr)
+    return EXIT_OK
+
+
 def _sample_alert() -> Alert:
     today = date.today()
     departure = today + timedelta(days=30)

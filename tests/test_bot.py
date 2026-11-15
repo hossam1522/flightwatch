@@ -1,0 +1,302 @@
+from __future__ import annotations
+
+import threading
+import time
+import unittest
+from datetime import date
+from decimal import Decimal
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from flightwatch.bot.api import TelegramAPI
+from flightwatch.bot.app import Bot
+from flightwatch.models import Fare, Watch
+from flightwatch.providers import PROVIDERS
+from flightwatch.providers.base import Provider
+from flightwatch.store import Store
+from tests.fake_telegram import FakeTelegram
+from tests.helpers import make_fare
+
+CHAT = 42
+
+
+class FakeRyanair(Provider):
+    name = "ryanair"
+    fares: list[Fare] = []
+    error: Exception | None = None
+
+    def search(self, watch):  # noqa: ARG002 - the test decides what exists
+        if type(self).error is not None:
+            raise type(self).error
+        return list(type(self).fares)
+
+
+def cheap_fare() -> Fare:
+    return make_fare(
+        provider="ryanair",
+        departure=date(2027, 3, 10),
+        price=Decimal("39.99"),
+    )
+
+
+class BotTest(unittest.TestCase):
+    def setUp(self) -> None:
+        FakeRyanair.fares = [cheap_fare()]
+        FakeRyanair.error = None
+        self.fake = FakeTelegram().start()
+        self.addCleanup(self.fake.stop)
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.api = TelegramAPI("123:TEST", base=self.fake.base_url)
+        self.bot = Bot(api=self.api, data_dir=self._tmp.name, interval_minutes=120, env={})
+        patcher = patch.dict(PROVIDERS, {"ryanair": FakeRyanair})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    # -- helpers -----------------------------------------------------------
+    def say(self, text: str, chat_id: int = CHAT) -> None:
+        self.bot.handle(self.fake.push_text(text, chat_id=chat_id))
+
+    def tap(self, data: str, chat_id: int = CHAT) -> None:
+        self.bot.handle(self.fake.push_callback(data, chat_id=chat_id))
+
+    def seed_watch(self, chat_id: int = CHAT) -> Watch:
+        watch = Watch(
+            name="MAD → FCO · mar 2027",
+            origins=("MAD",),
+            destinations=("FCO",),
+            date_from=date(2027, 3, 1),
+            date_to=date(2027, 3, 31),
+            max_price=Decimal("45.00"),
+            providers=("ryanair",),
+            market="es-es",
+        )
+        self.bot.store.add_watch(chat_id, watch)
+        return watch
+
+    # -- onboarding --------------------------------------------------------
+    def test_start_explains_and_offers_buttons(self) -> None:
+        self.say("/start")
+        text = self.fake.last_text()
+        self.assertIn("FlightWatch", text)
+        self.assertIn("120 min", text)
+        self.assertIn("nav:new", self.fake.buttons())
+        self.assertTrue(self.fake.messages[-1]["html"])
+
+    def test_help_lists_commands(self) -> None:
+        self.say("/help")
+        self.assertIn("/new", self.fake.last_text())
+        self.assertIn("/interval", self.fake.last_text())
+
+    def test_text_without_a_draft_gets_a_hint(self) -> None:
+        self.say("hola")
+        self.assertIn("/new", self.fake.last_text())
+
+    def test_unknown_command_gets_help_hint(self) -> None:
+        self.say("/volar")
+        self.assertIn("/help", self.fake.last_text())
+
+    # -- creating a watch --------------------------------------------------
+    def test_new_watch_end_to_end(self) -> None:
+        self.say("/new")
+        self.assertIn("aeropuerto", self.fake.last_text())
+        self.say("Madrid")
+        self.assertIn("dónde", self.fake.last_text().lower())
+        self.say("Roma")
+        self.assertIn("mes", self.fake.last_text())
+        self.say("marzo")
+        self.assertIn("Presupuesto", self.fake.last_text())
+        self.say("45")
+        self.assertIn("ida y vuelta", self.fake.last_text().lower())
+        self.assertIn("f:trip:3-5", self.fake.buttons())
+        self.tap("f:trip:3-5")
+        self.assertIn("¿La guardo?", self.fake.last_text())
+        self.assertIn("save", self.fake.buttons())
+        self.tap("save")
+
+        stored = self.bot.store.watches(CHAT)
+        self.assertEqual(len(stored), 1)
+        watch = stored[0].watch
+        self.assertEqual(watch.name, "MAD → FCO · mar 2027")
+        self.assertTrue(watch.round_trip)
+        self.assertEqual(watch.trip_days, (3, 5))
+        self.assertEqual(watch.max_price, Decimal("45.00"))
+        self.assertIn("guardada", self.fake.last_text().lower())
+
+    def test_anywhere_and_no_budget(self) -> None:
+        self.say("/new")
+        self.say("malaga")
+        self.tap("f:any")
+        self.tap("f:month:2027-06")
+        self.say("sin límite")
+        self.tap("f:trip:one")
+        self.tap("save")
+        watch = self.bot.store.watches(CHAT)[0].watch
+        self.assertEqual(watch.destinations, ())
+        self.assertIsNone(watch.max_price)
+        self.assertEqual(watch.origins, ("AGP",))
+        self.assertIn("donde sea", watch.name)
+
+    def test_unknown_airport_keeps_asking(self) -> None:
+        self.say("/new")
+        self.say("Atlantis")
+        self.assertIn("No conozco", self.fake.last_text())
+        self.say("madrid")
+        self.assertIn("dónde", self.fake.last_text().lower())
+
+    def test_cancel_stops_the_flow(self) -> None:
+        self.say("/new")
+        self.say("madrid")
+        self.say("/cancel")
+        self.assertIn("Cancelado", self.fake.last_text())
+        self.say("Roma")  # no draft any more
+        self.assertIn("/new", self.fake.last_text())
+        self.assertEqual(self.bot.store.watches(CHAT), [])
+
+    # -- managing watches --------------------------------------------------
+    def test_list_without_watches_invites_to_create_one(self) -> None:
+        self.say("/list")
+        self.assertIn("/new", self.fake.last_text())
+
+    def test_list_shows_watch_with_buttons(self) -> None:
+        self.seed_watch()
+        self.say("/list")
+        text = self.fake.last_text()
+        self.assertIn("MAD → FCO", text)
+        self.assertIn("mar 2027", text)
+        self.assertIn("45 €", text)
+        self.assertIn("w:check:w1", self.fake.buttons())
+
+    def test_pause_and_resume(self) -> None:
+        self.seed_watch()
+        self.tap("w:pause:w1")
+        self.assertFalse(self.bot.store.watches(CHAT)[0].active)
+        self.tap("w:resume:w1")
+        self.assertTrue(self.bot.store.watches(CHAT)[0].active)
+
+    def test_delete_needs_confirmation(self) -> None:
+        self.seed_watch()
+        self.tap("w:del:w1")
+        self.assertIn("Borrar", self.fake.last_text())
+        self.assertEqual(len(self.bot.store.watches(CHAT)), 1, "nothing deleted yet")
+        self.tap("w:delok:w1")
+        self.assertEqual(self.bot.store.watches(CHAT), [])
+
+    def test_delete_can_be_cancelled(self) -> None:
+        self.seed_watch()
+        self.tap("w:deln:w1")
+        self.assertEqual(len(self.bot.store.watches(CHAT)), 1)
+
+    def test_index_commands(self) -> None:
+        self.seed_watch()
+        self.say("/pause 1")
+        self.assertFalse(self.bot.store.watches(CHAT)[0].active)
+        self.say("/resume 1")
+        self.assertTrue(self.bot.store.watches(CHAT)[0].active)
+        self.say("/pause 9")
+        self.assertIn("No hay alerta", self.fake.last_text())
+
+    def test_interval_can_be_changed_and_is_validated(self) -> None:
+        self.say("/interval 90")
+        self.assertEqual(self.bot.store.interval(CHAT), 90)
+        self.say("/interval 5")
+        self.assertIn("Entre 30", self.fake.last_text())
+        self.say("/interval")
+        self.assertIn("90 min", self.fake.last_text())
+
+    # -- searching ---------------------------------------------------------
+    def test_check_now_alerts_then_stays_quiet(self) -> None:
+        self.seed_watch()
+        self.fake.clear()
+        self.say("/check")
+        texts = "\n".join(self.fake.texts())
+        self.assertIn("Buscando", texts)
+        self.assertIn("MAD → FCO", texts)
+        self.assertIn("39.99", texts)
+
+        self.fake.clear()
+        self.say("/check")
+        self.assertIn("Sin novedades", self.fake.last_text())
+
+    def test_check_without_watches(self) -> None:
+        self.say("/check")
+        self.assertIn("No hay alertas", self.fake.last_text())
+
+    def test_provider_failure_is_reported_in_chat(self) -> None:
+        self.seed_watch()
+        FakeRyanair.error = RuntimeError("provider is down")
+        self.say("/check")
+        self.assertIn("provider is down", self.fake.last_text())
+
+    def test_scheduled_run_alerts_without_being_asked(self) -> None:
+        self.seed_watch()
+        self.fake.clear()
+        ran = self.bot.run_due_chats()
+        self.assertEqual(ran, 1)
+        self.assertTrue(any("MAD → FCO" in text for text in self.fake.texts()))
+        self.assertEqual(self.bot.run_due_chats(), 0, "not due again straight away")
+
+    def test_scheduled_run_skips_chats_without_active_watches(self) -> None:
+        self.bot.store.touch_user(CHAT)
+        self.assertEqual(self.bot.run_due_chats(), 0)
+
+    def test_alerts_are_isolated_per_chat(self) -> None:
+        self.seed_watch(chat_id=CHAT)
+        self.fake.clear()
+        self.bot.run_due_chats()
+        self.assertEqual(self.fake.texts(chat_id=CHAT) != [], True)
+        self.assertEqual(self.fake.texts(chat_id=99), [])
+
+    def test_second_user_sees_an_empty_list(self) -> None:
+        self.seed_watch(chat_id=CHAT)
+        self.say("/list", chat_id=99)
+        self.assertIn("/new", self.fake.last_text(chat_id=99))
+
+    # -- polling loop ------------------------------------------------------
+    def test_polling_loop_processes_updates(self) -> None:
+        thread = threading.Thread(target=self.bot.run, daemon=True)
+        thread.start()
+        try:
+            self.fake.push_text("/start")
+            deadline = time.time() + 5
+            while time.time() < deadline and not self.fake.texts():
+                time.sleep(0.05)
+            self.assertTrue(self.fake.texts(), "the bot never answered")
+            self.assertIn("FlightWatch", self.fake.last_text())
+        finally:
+            self.bot.stop()
+            thread.join(timeout=5)
+        self.assertFalse(thread.is_alive())
+
+
+class ChatDatabaseTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.fake = FakeTelegram().start()
+        self.addCleanup(self.fake.stop)
+        self.bot = Bot(
+            api=TelegramAPI("123:TEST", base=self.fake.base_url),
+            data_dir=self._tmp.name,
+            env={},
+        )
+
+    def test_fare_history_lives_in_the_chat_database(self) -> None:
+        watch = Watch(
+            name="MAD → LIS · abr 2027",
+            origins=("MAD",),
+            destinations=("LIS",),
+            date_from=date(2027, 4, 1),
+            date_to=date(2027, 4, 30),
+            providers=("ryanair",),
+        )
+        fare = make_fare(provider="ryanair", departure=date(2027, 4, 6), price=Decimal("29.00"))
+        with Store(self.bot.store.chat_db(7)) as store:
+            store.record_fares(watch.name, [fare])
+            rows = store.history(watch.name)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["price"], "29.00")
+
+
+if __name__ == "__main__":
+    unittest.main()

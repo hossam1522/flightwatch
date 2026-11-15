@@ -1,0 +1,362 @@
+"""Conversation state machine: drafts in, a :class:`Watch` out.
+
+Every transition here is a pure function. That keeps the chat flow readable and
+lets the tests drive the whole conversation without a token or a network.
+"""
+
+from __future__ import annotations
+
+import calendar
+import re
+import unicodedata
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal, InvalidOperation
+
+from ..models import Watch
+from .airports import resolve_airport
+
+MONTHS = (
+    "ene",
+    "feb",
+    "mar",
+    "abr",
+    "may",
+    "jun",
+    "jul",
+    "ago",
+    "sep",
+    "oct",
+    "nov",
+    "dic",
+)
+
+MONTH_NAMES = {
+    "enero": 1,
+    "febrero": 2,
+    "marzo": 3,
+    "abril": 4,
+    "mayo": 5,
+    "junio": 6,
+    "julio": 7,
+    "agosto": 8,
+    "septiembre": 9,
+    "setiembre": 9,
+    "octubre": 10,
+    "noviembre": 11,
+    "diciembre": 12,
+}
+
+ANYWHERE_WORDS = {
+    "donde sea",
+    "dondequiera",
+    "cualquier sitio",
+    "cualquiera",
+    "cualquier destino",
+    "anywhere",
+    "any",
+    "todas",
+}
+NO_LIMIT_WORDS = {
+    "sin limite",
+    "sin límite",
+    "sin presupuesto",
+    "no",
+    "-",
+    "ninguno",
+    "ninguna",
+    "any",
+}
+CANCEL_WORDS = {"cancelar", "cancel", "salir", "exit"}
+
+TRIP_OPTIONS = {
+    "one": (False, None),
+    "3-5": (True, (3, 5)),
+    "6-8": (True, (6, 8)),
+}
+
+
+@dataclass(slots=True)
+class Draft:
+    """A half-built watch, while the conversation walks through the steps."""
+
+    chat_id: int
+    step: str = "origin"
+    origin: str | None = None
+    origin_label: str | None = None
+    destination: str | None = None
+    destination_label: str | None = None
+    month: str | None = None
+    max_price: Decimal | None = None
+    round_trip: bool = False
+    trip_days: tuple[int, int] | None = None
+
+    @property
+    def anywhere(self) -> bool:
+        return self.destination is None
+
+    def route(self) -> str:
+        if self.anywhere:
+            return f"{self.origin} → donde sea"
+        return f"{self.origin} → {self.destination}"
+
+
+def prompt(draft: Draft) -> str:
+    """The question for the current step."""
+    if draft.step == "origin":
+        return (
+            "¿Desde qué aeropuerto sales?\n"
+            "Escríbelo como quieras: <b>Madrid</b>, <b>MAD</b>, <b>Málaga</b>…"
+        )
+    if draft.step == "destination":
+        return "¿A dónde vamos?\nUna ciudad o código (<b>Roma</b>, <b>FCO</b>) o pulsa «Donde sea»."
+    if draft.step == "month":
+        return (
+            "¿Para qué mes?\n"
+            "Escríbelo (<b>2027-03</b>, <b>marzo</b>, <b>próximo mes</b>) o elige uno:"
+        )
+    if draft.step == "budget":
+        return (
+            "¿Presupuesto máximo por persona, ida incluida?\n"
+            "Por ejemplo <b>45</b>, o <b>sin límite</b> si solo quieres saber de bajadas."
+        )
+    if draft.step == "trip":
+        return "¿Ida y vuelta o solo ida?"
+    return summary(draft)
+
+
+def keyboard(draft: Draft, *, today: date | None = None) -> list[list[tuple[str, str]]] | None:
+    """Inline keyboard for the current step, as ``[[(label, callback), …], …]``."""
+    if draft.step == "destination":
+        return [[("🌍 Donde sea", "f:any")]]
+    if draft.step == "month":
+        today = today or date.today()
+        rows = []
+        for offset in range(3):
+            year, month = _shift_month(today.year, today.month, offset)
+            rows.append([(f"{MONTHS[month - 1]} {year}", f"f:month:{year:04d}-{month:02d}")])
+        return rows
+    if draft.step == "trip":
+        return [
+            [("Solo ida", "f:trip:one")],
+            [("3-5 noches", "f:trip:3-5")],
+            [("6-8 noches", "f:trip:6-8")],
+        ]
+    if draft.step == "confirm":
+        return [[("✅ Guardar alerta", "save"), ("✖️ Cancelar", "cancel")]]
+    return None
+
+
+def apply_text(draft: Draft, text: str, *, today: date | None = None) -> tuple[Draft, str | None]:
+    """Advance the draft with a typed answer. Returns ``(draft, error)``."""
+    today = today or date.today()
+    raw = text.strip()
+    if _fold(raw) in CANCEL_WORDS:
+        return draft, "cancel"
+
+    if draft.step == "origin":
+        code, label = _resolve(raw)
+        if code is None:
+            return (
+                draft,
+                "No conozco ese aeropuerto. Prueba con la ciudad (Madrid) o el código IATA (MAD).",
+            )
+        draft.origin, draft.origin_label, draft.step = code, label, "destination"
+        return draft, None
+
+    if draft.step == "destination":
+        if _fold(raw) in ANYWHERE_WORDS:
+            draft.destination, draft.destination_label, draft.step = None, None, "month"
+            return draft, None
+        code, label = _resolve(raw)
+        if code is None:
+            return (
+                draft,
+                "No conozco ese destino. Prueba con la ciudad (Roma) o el código (FCO), "
+                "o pulsa «Donde sea».",
+            )
+        if code == draft.origin:
+            return draft, "Origen y destino son el mismo aeropuerto. Dime otro destino."
+        draft.destination, draft.destination_label, draft.step = code, label, "month"
+        return draft, None
+
+    if draft.step == "month":
+        month = parse_month(raw, today)
+        if month is None:
+            return (
+                draft,
+                "No entiendo ese mes. Escríbelo como <b>2027-03</b>, <b>marzo</b> "
+                "o <b>próximo mes</b>.",
+            )
+        if _month_passed(month, today):
+            return draft, "Ese mes ya pasó. Dime uno de este mes en adelante."
+        draft.month, draft.step = month, "budget"
+        return draft, None
+
+    if draft.step == "budget":
+        value, error = parse_price(raw)
+        if error:
+            return draft, error
+        draft.max_price, draft.step = value, "trip"
+        return draft, None
+
+    if draft.step == "trip":
+        return draft, "Elige una opción con los botones de abajo."
+
+    return draft, "Pulsa «Guardar alerta» o «Cancelar»."
+
+
+def apply_callback(draft: Draft, data: str) -> tuple[Draft, str | None]:
+    """Advance the draft with a button press. ``data`` is the callback payload."""
+    data = data.removeprefix("f:")
+    if data == "any" and draft.step == "destination":
+        draft.destination, draft.destination_label, draft.step = None, None, "month"
+        return draft, None
+    if data.startswith("month:") and draft.step == "month":
+        draft.month, draft.step = data.removeprefix("month:"), "budget"
+        return draft, None
+    if data.startswith("trip:") and draft.step == "trip":
+        option = TRIP_OPTIONS.get(data.removeprefix("trip:"))
+        if option is None:
+            return draft, "Opción no válida."
+        draft.round_trip, draft.trip_days = option
+        draft.step = "confirm"
+        return draft, None
+    return draft, "Ese botón ya no aplica. Usa /new para empezar de cero."
+
+
+def to_watch(draft: Draft, *, today: date | None = None) -> Watch:
+    """Build the real watch. Raises ``ValueError`` if the draft is incomplete."""
+    today = today or date.today()
+    if not draft.origin or not draft.month:
+        raise ValueError("incomplete draft")
+    year, month = (int(part) for part in draft.month.split("-"))
+    first = date(year, month, 1)
+    last = date(year, month, calendar.monthrange(year, month)[1])
+    start = max(first, today)
+    destination = () if draft.anywhere else (draft.destination,)
+    return Watch(
+        name=f"{draft.route()} · {month_label(draft.month)}",
+        origins=(draft.origin,),
+        destinations=destination,
+        date_from=start,
+        date_to=last,
+        max_price=draft.max_price,
+        currency="EUR",
+        round_trip=draft.round_trip,
+        trip_days=draft.trip_days,
+        providers=("ryanair",),
+        market="es-es",
+    )
+
+
+def summary(draft: Draft) -> str:
+    """What the user is about to save, in their own words."""
+    lines = [f"<b>{draft.route()}</b>"]
+    if draft.origin_label:
+        lines.append(f"🛫 {draft.origin_label}")
+    if draft.destination_label:
+        lines.append(f"🛬 {draft.destination_label}")
+    if draft.month:
+        lines.append(f"🗓 {month_label(draft.month)} (todo el mes)")
+    if draft.max_price is not None:
+        lines.append(f"💸 máximo {fmt_price(draft.max_price)} por persona")
+    else:
+        lines.append("💸 sin límite de precio: aviso de bajadas")
+    if draft.round_trip:
+        low, high = draft.trip_days or (0, 0)
+        lines.append(f"🔁 ida y vuelta, {low}-{high} noches")
+    else:
+        lines.append("➡️ solo ida")
+    lines.append("\n¿La guardo?")
+    return "\n".join(lines)
+
+
+def fmt_price(amount: Decimal) -> str:
+    """45.00 → '45 €', 44.98 → '44,98 €'."""
+    text = f"{amount:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+    return f"{text} €"
+
+
+def month_label(month: str) -> str:
+    year, number = (int(part) for part in month.split("-"))
+    return f"{MONTHS[number - 1]} {year}"
+
+
+def parse_month(text: str, today: date) -> str | None:
+    """Parse ``2027-03``, ``03/2027``, ``marzo``, ``marzo 2027``, ``próximo mes``."""
+    value = re.sub(r"\s+", " ", _fold(text))
+    if value in {"este mes", "this month", "mes actual"}:
+        return f"{today.year:04d}-{today.month:02d}"
+    if value in {"proximo mes", "el que viene", "next month"}:
+        year, month = _shift_month(today.year, today.month, 1)
+        return f"{year:04d}-{month:02d}"
+
+    match = re.fullmatch(r"(\d{4})-(\d{1,2})", value)
+    if match:
+        year, month = int(match.group(1)), int(match.group(2))
+    else:
+        match = re.fullmatch(r"(\d{1,2})[/-](\d{4})", value)
+        if match:
+            month, year = int(match.group(1)), int(match.group(2))
+        else:
+            match = re.fullmatch(r"([a-z]+)(?: de)?(?: (\d{4}))?", value)
+            if not match:
+                return None
+            name, year_text = match.group(1), match.group(2)
+            month = _month_from_name(name)
+            if month is None:
+                return None
+            year = int(year_text) if year_text else today.year
+            if year_text is None and (year, month) < (today.year, today.month):
+                year += 1
+    if not 1 <= month <= 12 or not 2000 <= year <= 2100:
+        return None
+    return f"{year:04d}-{month:02d}"
+
+
+def parse_price(text: str) -> tuple[Decimal | None, str | None]:
+    """Parse a budget. ``(None, None)`` means "no limit", which is valid."""
+    value = text.strip().lower().replace("€", "").replace("eur", "").strip()
+    if _fold(value) in NO_LIMIT_WORDS:
+        return None, None
+    try:
+        amount = Decimal(value.replace(",", "."))
+    except InvalidOperation:
+        return None, "Necesito un número, por ejemplo <b>45</b> (o <b>sin límite</b>)."
+    if amount <= 0:
+        return None, "El presupuesto tiene que ser mayor que cero."
+    if amount > 10000:
+        return None, "Ese presupuesto es altísimo; escribe un número por debajo de 10000."
+    return amount.quantize(Decimal("0.01")), None
+
+
+def _resolve(text: str) -> tuple[str | None, str | None]:
+    result = resolve_airport(text)
+    if result is None:
+        return None, None
+    return result
+
+
+def _month_from_name(name: str) -> int | None:
+    if name in MONTH_NAMES:
+        return MONTH_NAMES[name]
+    for full, number in MONTH_NAMES.items():
+        if name and full.startswith(name[:3]):
+            return number
+    return None
+
+
+def _month_passed(month: str, today: date) -> bool:
+    year, number = (int(part) for part in month.split("-"))
+    return (year, number) < (today.year, today.month)
+
+
+def _shift_month(year: int, month: int, offset: int) -> tuple[int, int]:
+    index = year * 12 + (month - 1) + offset
+    return index // 12, index % 12 + 1
+
+
+def _fold(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).strip().lower()

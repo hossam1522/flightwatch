@@ -1,0 +1,165 @@
+from __future__ import annotations
+
+import unittest
+from datetime import date
+from decimal import Decimal
+
+from flightwatch.bot import flow
+
+
+def draft() -> flow.Draft:
+    return flow.Draft(chat_id=42)
+
+
+class MonthParsingTest(unittest.TestCase):
+    today = date(2026, 11, 15)
+
+    def test_accepted_forms(self) -> None:
+        cases = {
+            "2027-03": "2027-03",
+            "2027-3": "2027-03",
+            "03/2027": "2027-03",
+            "3-2027": "2027-03",
+            "marzo": "2027-03",
+            "Marzo 2027": "2027-03",
+            "MAR": "2027-03",
+            "próximo mes": "2026-12",
+            "este mes": "2026-11",
+        }
+        for text, expected in cases.items():
+            self.assertEqual(flow.parse_month(text, self.today), expected, text)
+
+    def test_month_name_rolls_to_next_year(self) -> None:
+        self.assertEqual(flow.parse_month("enero", self.today), "2027-01")
+
+    def test_rejects_nonsense(self) -> None:
+        for text in ("hola", "13/2027", "2027-13", "", "marzo de dos mil"):
+            self.assertIsNone(flow.parse_month(text, self.today), text)
+
+
+class PriceParsingTest(unittest.TestCase):
+    def test_numbers(self) -> None:
+        self.assertEqual(flow.parse_price("45"), (Decimal("45.00"), None))
+        self.assertEqual(flow.parse_price("45,50 €"), (Decimal("45.50"), None))
+        self.assertEqual(flow.parse_price(" 60 EUR "), (Decimal("60.00"), None))
+
+    def test_no_limit(self) -> None:
+        for text in ("sin límite", "sin limite", "no", "-", "ninguno"):
+            self.assertEqual(flow.parse_price(text), (None, None), text)
+
+    def test_rejects_garbage(self) -> None:
+        for text in ("barato", "0", "-5", "99999"):
+            value, error = flow.parse_price(text)
+            self.assertIsNone(value, text)
+            self.assertIsNotNone(error, text)
+
+
+class ConversationTest(unittest.TestCase):
+    today = date(2026, 11, 15)
+
+    def complete(self) -> flow.Draft:
+        state = draft()
+        for text in ("Madrid", "Roma", "marzo", "45"):
+            state, error = flow.apply_text(state, text, today=self.today)
+            self.assertIsNone(error, text)
+        state, error = flow.apply_callback(state, "f:trip:3-5")
+        self.assertIsNone(error)
+        return state
+
+    def test_happy_path_reaches_confirm(self) -> None:
+        state = self.complete()
+        self.assertEqual(state.step, "confirm")
+        self.assertEqual((state.origin, state.destination), ("MAD", "FCO"))
+        self.assertEqual(state.month, "2027-03")
+        self.assertEqual(state.max_price, Decimal("45.00"))
+        self.assertTrue(state.round_trip)
+
+    def test_summary_mentions_everything(self) -> None:
+        text = flow.summary(self.complete())
+        self.assertIn("MAD → FCO", text)
+        self.assertIn("Madrid", text)
+        self.assertIn("Roma", text)
+        self.assertIn("mar 2027", text)
+        self.assertIn("45 €", text)
+        self.assertIn("3-5 noches", text)
+
+    def test_watch_has_the_right_dates(self) -> None:
+        watch = flow.to_watch(self.complete(), today=self.today)
+        self.assertEqual(watch.date_from, date(2027, 3, 1))
+        self.assertEqual(watch.date_to, date(2027, 3, 31))
+        self.assertEqual(watch.destinations, ("FCO",))
+        self.assertEqual(watch.providers, ("ryanair",))
+        self.assertEqual(watch.name, "MAD → FCO · mar 2027")
+
+    def test_anywhere_destination(self) -> None:
+        state = draft()
+        state, _ = flow.apply_text(state, "Málaga", today=self.today)
+        state, error = flow.apply_text(state, "donde sea", today=self.today)
+        self.assertIsNone(error)
+        self.assertEqual(state.step, "month")
+        self.assertIsNone(state.destination)
+        self.assertEqual(state.route(), "AGP → donde sea")
+
+        state, _ = flow.apply_text(state, "abril", today=self.today)
+        state, _ = flow.apply_text(state, "sin límite", today=self.today)
+        state, _ = flow.apply_callback(state, "f:trip:one")
+        self.assertEqual(state.step, "confirm")
+
+        watch = flow.to_watch(state, today=self.today)
+        self.assertEqual(watch.destinations, ())
+        self.assertEqual(watch.max_price, None)
+        self.assertFalse(watch.round_trip)
+        self.assertTrue(watch.name.endswith("· abr 2027"))
+
+    def test_unknown_airport_keeps_the_step(self) -> None:
+        state, error = flow.apply_text(draft(), "Atlantis", today=self.today)
+        self.assertEqual(state.step, "origin")
+        self.assertIn("No conozco", error or "")
+
+    def test_same_origin_and_destination_is_rejected(self) -> None:
+        state, _ = flow.apply_text(draft(), "Madrid", today=self.today)
+        state, error = flow.apply_text(state, "madrid", today=self.today)
+        self.assertEqual(state.step, "destination")
+        self.assertIn("mismo", error or "")
+
+    def test_past_month_is_rejected(self) -> None:
+        state, _ = flow.apply_text(draft(), "Madrid", today=self.today)
+        state, _ = flow.apply_text(state, "Roma", today=self.today)
+        state, error = flow.apply_text(state, "2026-01", today=self.today)
+        self.assertEqual(state.step, "month")
+        self.assertIn("ya pasó", error or "")
+
+    def test_cancel_word(self) -> None:
+        _, error = flow.apply_text(draft(), "cancelar")
+        self.assertEqual(error, "cancel")
+
+    def test_typed_answer_on_button_step_is_refused(self) -> None:
+        state = self.complete()
+        state, error = flow.apply_text(state, "sí", today=self.today)
+        self.assertIn("Guardar", error or "")
+
+    def test_month_button(self) -> None:
+        state, _ = flow.apply_text(draft(), "Madrid", today=self.today)
+        state, _ = flow.apply_text(state, "Roma", today=self.today)
+        state, error = flow.apply_callback(state, "f:month:2027-05")
+        self.assertIsNone(error)
+        self.assertEqual(state.month, "2027-05")
+        self.assertEqual(state.step, "budget")
+
+    def test_keyboard_for_each_step(self) -> None:
+        state = draft()
+        self.assertIsNone(flow.keyboard(state))
+        state, _ = flow.apply_text(state, "Madrid", today=self.today)
+        self.assertEqual(flow.keyboard(state)[0][0][1], "f:any")
+        state, _ = flow.apply_text(state, "Roma", today=self.today)
+        labels = [row[0][0] for row in flow.keyboard(state, today=self.today)]
+        self.assertEqual(labels, ["nov 2026", "dic 2026", "ene 2027"])
+
+    def test_requires_price_and_trip_before_saving(self) -> None:
+        state, _ = flow.apply_text(draft(), "Madrid", today=self.today)
+        with self.assertRaises(ValueError):
+            flow.to_watch(state, today=self.today)
+
+
+if __name__ == "__main__":
+    unittest.main()
