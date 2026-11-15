@@ -108,6 +108,42 @@ class RenderTest(unittest.TestCase):
         self.assertNotIn("\n", line)
 
 
+class SpanishRenderTest(unittest.TestCase):
+    """The Telegram bot talks Spanish; the CLI and webhooks default to English."""
+
+    def test_alert_in_spanish(self) -> None:
+        text = render_alert(make_alert(), lang="es")
+        self.assertIn("por persona", text)
+        self.assertIn("11% por debajo de tu tope de €45.00", text)
+        self.assertIn("solo ida", text)
+        self.assertIn("mar 9 feb 2027", text)
+        self.assertIn("sale a las 06:00", text)
+
+    def test_header_in_spanish(self) -> None:
+        messages = render_messages([make_alert()], lang="es")
+        self.assertIn("oferta", messages[0])
+        self.assertIn("FlightWatch", messages[0])
+
+    def test_nights_plural_in_spanish(self) -> None:
+        fare = make_fare(return_date=make_fare().departure.replace(day=13))
+        self.assertIn("4 noches", render_alert(make_alert(fare=fare), lang="es"))
+        self.assertIn("4 nights", render_alert(make_alert(fare=fare)))
+
+    def test_drop_line_in_spanish(self) -> None:
+        alert = make_alert(
+            reason="drop",
+            fare=make_fare(price=Decimal("30.00")),
+            previous_price=Decimal("40.00"),
+            previous_at=datetime(2027, 1, 10, 8, 0, tzinfo=UTC),
+        )
+        text = render_alert(alert, lang="es")
+        self.assertIn("Baja 25% desde €40.00", text)
+        self.assertIn("dom 10 ene 2027", text)
+
+    def test_unknown_language_falls_back_to_english(self) -> None:
+        self.assertEqual(render_alert(make_alert(), lang="fr"), render_alert(make_alert()))
+
+
 class DispatchTest(unittest.TestCase):
     def test_delivers_to_every_channel(self) -> None:
         first, second = [], []

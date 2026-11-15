@@ -49,6 +49,7 @@ def run(
     store: Store | None = None,
     transports: Sequence[Transport] | None = None,
     env: Mapping[str, str] | None = None,
+    lang: str = "en",
 ) -> RunResult:
     """Run every configured (or selected) watch once and notify about the hits."""
     watches = _select(config, only)
@@ -83,7 +84,7 @@ def run(
                 transports if transports is not None else build_transports(env or os.environ)
             )
             if channels:
-                outcome: DispatchResult = dispatch(result.alerts, channels)
+                outcome: DispatchResult = dispatch(result.alerts, channels, lang=lang)
                 result.delivered, result.failed = outcome.delivered, outcome.failed
                 if outcome.delivered:
                     _remember(store, result)

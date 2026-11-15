@@ -17,8 +17,14 @@ from decimal import Decimal
 
 CURRENCY_SYMBOLS = {"EUR": "€", "USD": "$", "GBP": "£"}
 
-WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+WEEKDAYS = {
+    "en": ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
+    "es": ("lun", "mar", "mié", "jue", "vie", "sáb", "dom"),
+}
+MONTHS = {
+    "en": ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"),
+    "es": ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"),
+}
 
 
 def fmt_money(value: Decimal, currency: str = "EUR") -> str:
@@ -29,9 +35,11 @@ def fmt_money(value: Decimal, currency: str = "EUR") -> str:
     return f"{value:,.2f} {currency.upper()}"
 
 
-def fmt_date(value: date) -> str:
-    """Format a date as ``Fri 12 Feb 2027``."""
-    return f"{WEEKDAYS[value.weekday()]} {value.day} {MONTHS[value.month - 1]} {value.year}"
+def fmt_date(value: date, lang: str = "en") -> str:
+    """Format a date as ``Fri 12 Feb 2027`` / ``vie 12 feb 2027``."""
+    weekdays = WEEKDAYS.get(lang, WEEKDAYS["en"])
+    months = MONTHS.get(lang, MONTHS["en"])
+    return f"{weekdays[value.weekday()]} {value.day} {months[value.month - 1]} {value.year}"
 
 
 @dataclass(frozen=True, slots=True)

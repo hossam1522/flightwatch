@@ -124,6 +124,17 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(result.alerts[0].watch_name, "Lisbon")
 
     # -- failure handling ---------------------------------------------------
+    def test_alert_language_reaches_the_channel(self) -> None:
+        spanish: list[str] = []
+        engine.run(
+            self.config,
+            transports=[Transport("es", spanish.append)],
+            env={},
+            lang="es",
+        )
+        self.assertIn("por persona", spanish[0])
+        self.assertIn("oferta", spanish[0])
+
     def test_provider_failure_is_recorded_not_raised(self) -> None:
         FakeProvider.error = ProviderError("boom")
         result = self.run_once()

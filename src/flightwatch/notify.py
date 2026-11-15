@@ -17,8 +17,32 @@ from .models import Alert, Watch, fmt_date, fmt_money
 
 log = logging.getLogger(__name__)
 
-HEADER = "✈️ FlightWatch — {count} fare{s} worth booking"
 DEFAULT_MAX_CHARS = 3500
+
+STRINGS = {
+    "en": {
+        "header": "✈️ FlightWatch — {count} fare{s} worth booking",
+        "one_way": "one way",
+        "nights": "{n} night{s}",
+        "per_traveller": "per traveller",
+        "under_cap": "{pct:.0f}% under your {cap} cap",
+        "within_cap": "within your {cap} cap",
+        "down": "📉 Down {pct:.0f}% from {price} (last alerted {when})",
+        "new_low": "📉 New low · previous best {price} ({when})",
+        "departs": "departs",
+    },
+    "es": {
+        "header": "✈️ FlightWatch — {count} oferta{s} que merece la pena",
+        "one_way": "solo ida",
+        "nights": "{n} noche{s}",
+        "per_traveller": "por persona",
+        "under_cap": "{pct:.0f}% por debajo de tu tope de {cap}",
+        "within_cap": "dentro de tu tope de {cap}",
+        "down": "📉 Baja {pct:.0f}% desde {price} (último aviso {when})",
+        "new_low": "📉 Mínimo nuevo · antes {price} ({when})",
+        "departs": "sale a las",
+    },
+}
 
 
 class NotifyError(RuntimeError):
@@ -118,8 +142,9 @@ def _webhook(env: Mapping[str, str]) -> Transport | None:
     return Transport("webhook", send, max_chars=20000)
 
 
-def render_alert(alert: Alert) -> str:
+def render_alert(alert: Alert, lang: str = "en") -> str:
     """One alert block: route, dates, price, why it matters, and where to book."""
+    strings = STRINGS.get(lang, STRINGS["en"])
     fare, watch = alert.fare, alert.watch
     lines = [f"▸ {watch.name}"]
     route = f"{fare.origin} → {fare.destination}"
@@ -128,56 +153,64 @@ def render_alert(alert: Alert) -> str:
     lines.append(route)
 
     if fare.return_date is None:
-        lines.append(f"🗓 {fmt_date(fare.departure)} · one way")
+        lines.append(f"🗓 {fmt_date(fare.departure, lang)} · {strings['one_way']}")
     else:
         nights = fare.trip_days or 0
+        plural = "" if nights == 1 else ("s" if lang == "en" else "s")
+        nights_text = strings["nights"].format(n=nights, s=plural)
         lines.append(
-            f"🗓 {fmt_date(fare.departure)} → {fmt_date(fare.return_date)} · "
-            f"{nights} night{'s' if nights != 1 else ''}"
+            f"🗓 {fmt_date(fare.departure, lang)} → {fmt_date(fare.return_date, lang)}"
+            f" · {nights_text}"
         )
 
-    price = f"💸 {fmt_money(fare.price, fare.currency)} per traveller"
+    price = f"💸 {fmt_money(fare.price, fare.currency)} {strings['per_traveller']}"
     if watch.max_price is not None and watch.max_price > 0:
         cap = fmt_money(watch.max_price, watch.currency)
         saving = (watch.max_price - fare.price) / watch.max_price * 100
         if saving >= 1:
-            price += f" · {saving:.0f}% under your {cap} cap"
+            price += " · " + strings["under_cap"].format(pct=saving, cap=cap)
         else:
-            price += f" · within your {cap} cap"
+            price += " · " + strings["within_cap"].format(cap=cap)
     lines.append(price)
 
     if alert.reason == "drop" and alert.previous_price is not None:
         drop = (alert.previous_price - fare.price) / alert.previous_price * 100
-        when = fmt_date(alert.previous_at.date()) if alert.previous_at else "earlier"
+        when = fmt_date(alert.previous_at.date(), lang) if alert.previous_at else "-"
         lines.append(
-            f"📉 Down {drop:.0f}% from {fmt_money(alert.previous_price, fare.currency)}"
-            f" (last alerted {when})"
+            strings["down"].format(
+                pct=drop,
+                price=fmt_money(alert.previous_price, fare.currency),
+                when=when,
+            )
         )
     elif alert.best_price is not None and alert.best_price > fare.price:
-        when = fmt_date(alert.best_at.date()) if alert.best_at else "before"
+        when = fmt_date(alert.best_at.date(), lang) if alert.best_at else "-"
         lines.append(
-            f"📉 New low · previous best {fmt_money(alert.best_price, fare.currency)} ({when})"
+            strings["new_low"].format(price=fmt_money(alert.best_price, fare.currency), when=when)
         )
 
     flight = " ".join(part for part in (fare.airline, fare.flight_number) if part)
     if flight:
         if fare.departure_time:
-            flight += f" · departs {fare.departure_time}"
+            flight += f" · {strings['departs']} {fare.departure_time}"
         lines.append(f"🛫 {flight}")
     if fare.booking_url:
         lines.append(f"🔎 {fare.booking_url}")
     return "\n".join(lines)
 
 
-def render_messages(alerts: list[Alert], *, max_chars: int = DEFAULT_MAX_CHARS) -> list[str]:
+def render_messages(
+    alerts: list[Alert], *, max_chars: int = DEFAULT_MAX_CHARS, lang: str = "en"
+) -> list[str]:
     """Group alert blocks into as few messages as the channel's size limit allows."""
     if not alerts:
         return []
-    header = HEADER.format(count=len(alerts), s="" if len(alerts) == 1 else "s")
+    strings = STRINGS.get(lang, STRINGS["en"])
+    header = strings["header"].format(count=len(alerts), s="" if len(alerts) == 1 else "s")
     messages: list[str] = []
     current = header
     for alert in alerts:
-        block = "\n\n" + render_alert(alert)
+        block = "\n\n" + render_alert(alert, lang)
         if len(current) + len(block) > max_chars and current != header:
             messages.append(current)
             current = f"{header} (cont.){block}"
@@ -197,13 +230,15 @@ class DispatchResult:
         return not self.failed
 
 
-def dispatch(alerts: list[Alert], transports: list[Transport]) -> DispatchResult:
+def dispatch(
+    alerts: list[Alert], transports: list[Transport], *, lang: str = "en"
+) -> DispatchResult:
     """Send ``alerts`` through every transport, isolating failures per channel."""
     delivered: list[str] = []
     failed: list[tuple[str, str]] = []
     for transport in transports:
         try:
-            for message in render_messages(alerts, max_chars=transport.max_chars):
+            for message in render_messages(alerts, max_chars=transport.max_chars, lang=lang):
                 transport.send(message)
             delivered.append(transport.name)
             log.info("notified via %s", transport.name)
