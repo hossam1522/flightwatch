@@ -233,6 +233,13 @@ def affiliate_link(fare: Fare, env: dict[str, str]) -> str | None:
     return f"{base}/search/{fare.origin}{departure}{fare.destination}{back}1?marker={quote(marker)}"
 
 
+def link_env(env: dict[str, str]) -> dict[str, str]:
+    """Attribution for channel links: its own SubID, so stats split from the bot."""
+    merged = {**env}
+    merged["TRAVELPAYOUTS_SUBID"] = env.get("CHANNEL_SUBID", "canal")
+    return merged
+
+
 def with_links(fares: list[Fare], env: dict[str, str]) -> list[Fare]:
     """Give every deal a link, preferring a real affiliate one when we have it."""
     mode = env.get("CHANNEL_LINK_MODE", "affiliate").strip().lower()
@@ -286,7 +293,7 @@ def publish_once(
     seen = store.recently_posted()
     for origin, fares in collected.items():
         picked = with_links(
-            [fare for fare in fares if _identity(fare) not in seen][:per_origin], env
+            [fare for fare in fares if _identity(fare) not in seen][:per_origin], link_env(env)
         )
         if picked:
             fresh[origin] = picked

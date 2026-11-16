@@ -64,6 +64,16 @@ class LinksTest(unittest.TestCase):
         self.assertEqual(result[0].booking_url, fare.booking_url)
 
 
+class LinkEnvTest(unittest.TestCase):
+    def test_channel_links_use_their_own_subid(self) -> None:
+        merged = publisher.link_env({**ENV, "TRAVELPAYOUTS_SUBID": "telegram_bot"})
+        self.assertEqual(merged["TRAVELPAYOUTS_SUBID"], "canal")
+
+    def test_channel_subid_can_be_overridden(self) -> None:
+        merged = publisher.link_env({**ENV, "CHANNEL_SUBID": "web"})
+        self.assertEqual(merged["TRAVELPAYOUTS_SUBID"], "web")
+
+
 class CollectTest(unittest.TestCase):
     def setUp(self) -> None:
         FakeProvider.fares = [
