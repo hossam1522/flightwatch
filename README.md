@@ -21,6 +21,7 @@ Most of them want a subscription, an account, or your email. This one is a few t
 - **Runs free.** One GitHub Actions workflow, state cached between runs, alerts over Telegram/ntfy/Discord/webhook.
 - **Or run it as a Telegram bot.** `flightwatch bot` gives every user a private chat: create alerts with buttons, `/interval` to choose how often, alerts pushed to the chat. Self-hosted, one process, no web server.
 - **Polite by design.** Sequential requests, retries with backoff, a pause between routes, and a cooldown between alerts.
+- **Real calendar coverage.** For a known route it asks Ryanair for *every day of the month* (28 fares), not the handful of "best" fares a list endpoint decides to return. "Any day in February under €50" actually sees all 28 days.
 
 ## What it looks like
 
@@ -123,7 +124,7 @@ Unknown keys are a hard error, with a suggestion: `maxprice` → *"did you mean 
 
 | Name | Key | Coverage | Status |
 |---|---|---|---|
-| `ryanair` | none | Live Ryanair fares, includes "anywhere" searches | Live, exercised in CI fixtures |
+| `ryanair` | none | Live Ryanair fares: **every day of the month** for a known route, cheapest-50 for "anywhere" | Live, exercised in CI fixtures |
 | `travelpayouts` | `TRAVELPAYOUTS_TOKEN` | Cached fares, all airlines (Aviasales) | Live, needs a free token |
 | `amadeus` | `AMADEUS_CLIENT_ID`, `AMADEUS_CLIENT_SECRET` | Amadeus Self-Service offers, all airlines | Implemented and unit-tested; live use needs a free account |
 
@@ -183,6 +184,7 @@ What a user sees:
 | `/new` | Create a watch step by step (airport names in Spanish are fine) |
 | `/list` | See your watches, pause/resume/search/delete each one |
 | `/check` | Run every active watch right now |
+| `/status` | Interval, active alerts, which providers are ready, last check, best price seen |
 | `/interval 60` | How often that chat is checked (30–1440 min) |
 | `/cancel`, `/help` | Stop a half-finished flow, or see the command list |
 
@@ -247,7 +249,7 @@ src/flightwatch/
   notify.py         plain-text rendering (EN/ES), chunking, channel fan-out
   providers/        ryanair.py, travelpayouts.py, amadeus.py, base.py
   bot/              Telegram bot: api.py, flow.py, storage.py, airports.py, app.py
-tests/              168 tests, fixtures captured from the real API, fake Telegram server
+tests/              175 tests, fixtures captured from the real API, fake Telegram server
 docs/ARCHITECTURE.md
 ```
 
@@ -264,7 +266,7 @@ Most of that 29 MB is the CPython interpreter itself. Requests are sequential on
 ## Development
 
 ```bash
-python -m unittest discover -s tests -t . -v   # 168 tests, no dependencies
+python -m unittest discover -s tests -t . -v   # 175 tests, no dependencies
 ruff check .                                   # lint
 ruff format --check .
 ```
@@ -274,6 +276,7 @@ The suite never touches the network: provider payloads are recorded fixtures, HT
 ## Design notes and non-goals
 
 - **Prices are per traveller**, exactly as providers report them. No currency conversion, no baggage math.
+- **Round-trip totals on Ryanair are reconstructed** from the per-day cheapest of each leg (outbound + return inside your trip window). It is the same method its old fare finder used; the booking link opens Google Flights so you confirm the real pair before paying.
 - **It does not book.** Every alert carries a Google Flights deep link so you finish on a site you trust.
 - **The Ryanair endpoint is undocumented.** It has been stable for years, but it is not a contract. If it changes, one file changes: `providers/ryanair.py`. Keep the polling interval sane (hours, not seconds) and use it for personal monitoring.
 - **No web UI.** A CLI plus cron is the whole product; anything else is someone else's project.

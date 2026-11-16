@@ -142,6 +142,20 @@ PROVIDERS = {p.name: p for p in (RyanairProvider, TravelpayoutsProvider, Amadeus
 
 Rules for a provider: return fares, do not filter by budget or dates (the engine does that), do not retry on your own, raise `ProviderError` with a readable reason, and never print.
 
+## How Ryanair coverage works
+
+The public API offers two different shapes, and picking the wrong one is why most DIY watchers only ever see a couple of fares per route.
+
+| Query | Use | What it returns |
+|---|---|---|
+| `oneWayFares/{o}/{d}/cheapestPerDay?outboundMonthOfDate=…` | known route, one way | one fare **per calendar day** of the month |
+| `roundTripFares/{o}/{d}/cheapestPerDay?…&durationFrom&durationTo` | known route, return | per-day prices for **each leg**, separately |
+| `oneWayFares` / `roundTripFares` (list) | "anywhere" | the cheapest 50 fares over a window |
+
+So a watch with an explicit destination costs one request per month of the window (capped at 6) and sees the whole calendar; a watch for "anywhere" uses the list endpoint, the only one that works without a destination. If the calendar comes back empty for a route, the provider falls back to the list automatically.
+
+Round-trip totals from the calendar are **reconstructed**: for each outbound day, pair the cheapest return whose date is inside `trip_days`. The fares are real, the pair may not be the single cheapest bookable combination Ryanair would assemble — the alert links to Google Flights so the user confirms the actual pair. That trade-off is deliberate: full date coverage beats an exact price nobody can see anyway.
+
 ## The Telegram bot
 
 `flightwatch bot` is a second front-end over the same engine — not a fork of it. It adds three modules and reuses everything else.
@@ -174,7 +188,7 @@ Splitting per chat means the watch name rendered in an alert is the human name (
 
 ## Testing strategy
 
-168 tests, no network, no fixtures that drift:
+175 tests, no network, no fixtures that drift:
 
 | Layer | How it is tested |
 |---|---|
@@ -209,3 +223,5 @@ The three Ryanair fixtures are captured from the live endpoint, which is what ke
 - Travelpayouts serves cached prices; fine for watching, not for last-minute decisions.
 - No currency conversion: if a provider cannot quote in the watch currency, its fares are dropped.
 - The Ryanair endpoint is undocumented. When it changes, only `providers/ryanair.py` needs to change — that is the point of the provider boundary.
+- Ryanair round-trip prices are the sum of the two cheapest legs, not a quoted combination (see above).
+- "Anywhere" is capped by Ryanair at 50 fares per window, so an anywhere-watch is a "best of" rather than an exhaustive search.
