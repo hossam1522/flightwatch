@@ -140,6 +140,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     test.set_defaults(handler=cmd_test_notify)
 
+    publish = sub.add_parser(
+        "publish", parents=[common], help="post today's deals digest to the Telegram channel"
+    )
+    publish.add_argument(
+        "--chat", default=None, help="channel id or @username (default: $CHANNEL_ID)"
+    )
+    publish.add_argument("--origins", default=None, help="comma separated IATA codes")
+    publish.add_argument("--per-origin", type=int, default=2, help="deals per origin (default: 2)")
+    publish.add_argument(
+        "--max-price", type=float, default=None, help="only fares below this price"
+    )
+    publish.add_argument("--data-dir", default=".", help="where the posted log lives")
+    publish.add_argument("--dry-run", action="store_true", help="print the digest, send nothing")
+    publish.set_defaults(handler=cmd_publish)
+
     bot = sub.add_parser("bot", parents=[common], help="run the Telegram bot")
     bot.add_argument(
         "--data-dir", default=".", help="where the bot keeps its database (default: current dir)"
@@ -318,6 +333,40 @@ def cmd_test_notify(_args: argparse.Namespace) -> int:
 
 
 # -- helpers ---------------------------------------------------------------
+def cmd_publish(args: argparse.Namespace) -> int:
+    """Post (or print) the daily digest for a public channel."""
+    from .bot.api import TelegramAPI
+    from .publisher import publish_once
+
+    chat = args.chat or os.environ.get("CHANNEL_ID") or "@dry-run"
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    if not args.dry_run and not token:
+        print("channel: TELEGRAM_BOT_TOKEN is required to publish", file=sys.stderr)
+        return EXIT_ERROR
+
+    origins = (
+        tuple(code.strip().upper() for code in args.origins.split(",") if code.strip())
+        if args.origins
+        else None
+    )
+    digest = publish_once(
+        TelegramAPI(token) if token else None,
+        chat,
+        data_dir=args.data_dir,
+        origins=origins,
+        per_origin=args.per_origin,
+        max_price=Decimal(str(args.max_price)) if args.max_price else None,
+        dry_run=args.dry_run,
+    )
+    if digest.empty:
+        print("sin ofertas nuevas para el canal")
+        return EXIT_OK
+    print(digest.text)
+    if not args.dry_run:
+        print(f"\nenviadas {len(digest.fares)} ofertas a {chat}")
+    return EXIT_OK
+
+
 def cmd_bot(args: argparse.Namespace) -> int:
     """Run the Telegram bot (long polling) or a single scheduling pass."""
     from .bot.app import Bot

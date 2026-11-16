@@ -1,0 +1,160 @@
+from __future__ import annotations
+
+import unittest
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from flightwatch import publisher
+from flightwatch.models import Fare, Watch
+from flightwatch.providers.base import Provider
+from tests.helpers import make_fare
+
+ENV = {
+    "TRAVELPAYOUTS_MARKER": "806700",
+    "TRAVELPAYOUTS_SUBID": "Canal Bot!",
+}
+
+
+class FakeProvider(Provider):
+    name = "ryanair"
+    fares: list[Fare] = []
+
+    def search(self, watch: Watch) -> list[Fare]:
+        return [fare for fare in type(self).fares if fare.origin in watch.origins]
+
+
+class FakeApi:
+    def __init__(self) -> None:
+        self.sent: list[tuple[object, str]] = []
+
+    def send_message(self, chat_id: object, text: str, **_kwargs: object) -> None:
+        self.sent.append((chat_id, text))
+
+
+class LinksTest(unittest.TestCase):
+    def test_affiliate_link_encodes_route_dates_and_marker(self) -> None:
+        fare = make_fare(origin="MAD", destination="RBA", departure=date(2026, 12, 9))
+        link = publisher.affiliate_link(fare, ENV)
+        self.assertEqual(
+            link, "https://www.aviasales.com/search/MAD0912RBA1?marker=806700.canalbot"
+        )
+
+    def test_affiliate_link_includes_the_return_date(self) -> None:
+        fare = make_fare(
+            origin="AGP",
+            destination="LIS",
+            departure=date(2026, 12, 12),
+            return_date=date(2026, 12, 15),
+        )
+        self.assertIn("/AGP1212LIS1512", publisher.affiliate_link(fare, ENV) or "")
+
+    def test_without_a_marker_there_is_no_affiliate_link(self) -> None:
+        self.assertIsNone(publisher.affiliate_link(make_fare(), {}))
+
+    def test_existing_affiliate_links_are_kept(self) -> None:
+        fare = make_fare(booking_url="https://www.aviasales.com/search/X?marker=99.other")
+        self.assertEqual(publisher.with_links([fare], ENV)[0].booking_url, fare.booking_url)
+
+    def test_provider_mode_keeps_the_quoted_link(self) -> None:
+        fare = make_fare(booking_url="https://www.google.com/travel/flights?q=x")
+        result = publisher.with_links([fare], {**ENV, "CHANNEL_LINK_MODE": "provider"})
+        self.assertEqual(result[0].booking_url, fare.booking_url)
+
+
+class CollectTest(unittest.TestCase):
+    def setUp(self) -> None:
+        FakeProvider.fares = [
+            make_fare(
+                origin="MAD", destination="OPO", price=Decimal("19.99"), departure=date(2026, 12, 1)
+            ),
+            make_fare(
+                origin="MAD", destination="LIS", price=Decimal("25.00"), departure=date(2026, 12, 2)
+            ),
+            make_fare(
+                origin="MAD", destination="OPO", price=Decimal("29.99"), departure=date(2026, 12, 3)
+            ),
+            make_fare(
+                origin="AGP", destination="IBZ", price=Decimal("15.00"), departure=date(2026, 12, 4)
+            ),
+        ]
+        patcher = patch.dict(publisher.PROVIDERS, {"ryanair": FakeProvider})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_ranks_per_origin_and_collapses_destinations(self) -> None:
+        by_origin = publisher.collect(
+            ("MAD", "AGP"), per_origin=2, env={}, today=date(2026, 11, 16)
+        )
+        self.assertEqual([fare.destination for fare in by_origin["MAD"]], ["OPO", "LIS"])
+        self.assertEqual(by_origin["MAD"][0].price, Decimal("19.99"))
+        self.assertEqual([fare.destination for fare in by_origin["AGP"]], ["IBZ"])
+
+    def test_budget_filters_the_feed(self) -> None:
+        by_origin = publisher.collect(
+            ("MAD",), per_origin=5, env={}, max_price=Decimal("20"), today=date(2026, 11, 16)
+        )
+        self.assertEqual([fare.destination for fare in by_origin["MAD"]], ["OPO"])
+
+    def test_unknown_origin_yields_nothing(self) -> None:
+        self.assertEqual(publisher.collect(("XXX",), env={}, today=date(2026, 11, 16)), {})
+
+
+class RenderTest(unittest.TestCase):
+    def test_digest_has_heading_prices_links_and_disclaimer(self) -> None:
+        fare = make_fare(origin="MAD", destination="RBA", price=Decimal("14.99"))
+        text = publisher.render({"MAD": [fare]}, today=date(2026, 11, 16))
+        self.assertIn("Chollos desde MAD", text)
+        self.assertIn("16/11", text)
+        self.assertIn("€14.99", text)
+        self.assertIn("<a href=", text)
+        self.assertIn("sujetos a disponibilidad", text)
+
+    def test_nothing_to_say_renders_empty(self) -> None:
+        self.assertEqual(publisher.render({}), "")
+
+
+class PublishTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.dir = self._tmp.name
+        self.api = FakeApi()
+        self.fares = [make_fare(origin="MAD", destination="RBA", price=Decimal("14.99"))]
+        patcher = patch.object(publisher, "collect", return_value={"MAD": self.fares})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_sends_once_then_stays_quiet(self) -> None:
+        first = publisher.publish_once(
+            self.api, "@canal", data_dir=self.dir, env=ENV, origins=("MAD",)
+        )
+        self.assertFalse(first.empty)
+        self.assertEqual(len(self.api.sent), 1)
+        self.assertEqual(self.api.sent[0][0], "@canal")
+
+        second = publisher.publish_once(
+            self.api, "@canal", data_dir=self.dir, env=ENV, origins=("MAD",)
+        )
+        self.assertTrue(second.empty, "the same deal must not be posted twice")
+        self.assertEqual(len(self.api.sent), 1)
+
+    def test_dry_run_sends_nothing_and_records_nothing(self) -> None:
+        digest = publisher.publish_once(
+            None, "@canal", data_dir=self.dir, env=ENV, origins=("MAD",), dry_run=True
+        )
+        self.assertFalse(digest.empty)
+        self.assertEqual(self.api.sent, [])
+        store = publisher.ChannelStore(Path(self.dir) / "channel.sqlite3")
+        self.assertEqual(store.recently_posted(), set())
+
+    def test_last_publish_date_is_recorded_for_the_daily_loop(self) -> None:
+        publisher.publish_once(self.api, "@canal", data_dir=self.dir, env=ENV, origins=("MAD",))
+        store = publisher.ChannelStore(Path(self.dir) / "channel.sqlite3")
+        self.assertEqual(store.last_publish_date(), date.today().isoformat())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -160,6 +160,25 @@ export TRAVELPAYOUTS_SUBID=telegram_bot   # opcional: "marker=123456.telegram_bo
 
 El SubID separa estadísticas por superficie (`telegram_bot`, `canal`, `web`); solo admite letras, números y `_`. Sin marker los enlaces funcionan pero no cobra nadie.
 
+## Canal público: chollos generales, no alertas privadas
+
+El bot atiende a una persona; un canal te da audiencia. `flightwatch publish` publica un resumen diario con lo más barato desde los aeropuertos que elijas — chollos generales del tipo "desde Madrid esta semana: Oporto 19 €", no las alertas de nadie.
+
+```bash
+export CHANNEL_ID=@alabaja_chollos     # canal público, con el bot como administrador
+export CHANNEL_ORIGINS=MAD,AGP,SVQ
+export CHANNEL_HOUR=9                  # diario, hora del servidor
+export TRAVELPAYOUTS_MARKER=806700
+export TRAVELPAYOUTS_SUBID=canal       # así las visitas del canal salen aparte
+
+flightwatch publish --dry-run          # ver el resumen de hoy
+flightwatch publish                    # publicarlo
+```
+
+Con `CHANNEL_ID` puesto, el propio bot lo publica cada día (sin cron). Cada oferta lleva enlace con `marker.subid`, no se repite nada publicado en los últimos 7 días y cada post acaba con "precios vistos hoy, sujetos a disponibilidad".
+
+Dos avisos honestos: **Ryanair no paga comisión** (su enlace va a una búsqueda de Aviasales con tu marker y solo gana si Aviasales vende esa ruta con otra aerolínea), y **un canal sin audiencia no genera nada**: esto es publicar, mandan la frecuencia y la calidad de las ofertas.
+
 ## Gratis cada dos horas
 
 1. Haz fork del repo.
@@ -198,6 +217,6 @@ Códigos de salida: `0` todo bien, `1` error, `2` hay avisos (útil en scripts).
 - Los precios son **por persona**, tal y como los da el proveedor. Sin conversión de divisa ni equipaje.
 - No reserva: cada aviso lleva un enlace a Google Flights.
 - El endpoint de Ryanair es público pero no documentado; úsalo con cabeza (cada horas, no cada segundo) y para uso personal.
-- Tests: `python -m unittest discover -s tests -t . -v` (192 tests, sin red).
+- Tests: `python -m unittest discover -s tests -t . -v` (205 tests, sin red).
 
 Licencia MIT.

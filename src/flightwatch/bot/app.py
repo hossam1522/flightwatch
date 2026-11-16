@@ -15,7 +15,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from .. import __version__
+from .. import __version__, publisher
 from ..config import Config
 from ..engine import RunResult
 from ..engine import run as run_engine
@@ -110,6 +110,7 @@ class Bot:
             target=self._scheduler, name="flightwatch-scheduler", daemon=True
         )
         self._scheduler_thread.start()
+        self._start_channel()
 
         offset: int | None = None
         while not self._stop.is_set():
@@ -137,6 +138,24 @@ class Bot:
 
     def stop(self) -> None:
         self._stop.set()
+
+    def _start_channel(self) -> None:
+        """Daily deals digest, when a public channel is configured."""
+        if not publisher.enabled(self.env):
+            return
+        threading.Thread(
+            target=publisher.run_daily,
+            args=(self.api, self.env["CHANNEL_ID"]),
+            kwargs={
+                "data_dir": self.data_dir,
+                "env": self.env,
+                "hour": int(self.env.get("CHANNEL_HOUR", 9)),
+                "stop": self._stop,
+            },
+            name="flightwatch-channel",
+            daemon=True,
+        ).start()
+        log.info("channel publisher on for %s", self.env["CHANNEL_ID"])
 
     def _scheduler(self) -> None:
         while not self._stop.is_set():
@@ -416,6 +435,7 @@ class Bot:
             f"· Alertas: {len(active)} activas de {len(watches)}",
             f"· Reviso cada {self.store.interval(chat_id)} min",
             f"· Modo: {self.env.get('FLIGHTWATCH_MODE', 'personal')}",
+            f"· Canal: {self.env.get('CHANNEL_ID', 'apagado')}",
             f"· Proveedores: {providers}",
             (
                 f"· Último chequeo: {last:%d/%m %H:%M}h"

@@ -230,6 +230,25 @@ If you ever want to charge for this, the honest ladder is:
 
 Two things to plan before charging: price freshness (a cached fare can be gone — say "precio orientativo" and show when it was found) and a privacy policy once you store users.
 
+## Public channel: general deals, not private watches
+
+The bot answers one person; a channel builds an audience. `flightwatch publish` posts a daily digest of the cheapest fares from the airports you pick — general "from Madrid this week: Porto €19" deals, not anybody's watches.
+
+```bash
+export CHANNEL_ID=@alabaja_chollos     # create a public channel, add the bot as admin
+export CHANNEL_ORIGINS=MAD,AGP,SVQ     # airports to scan
+export CHANNEL_HOUR=9                  # daily, server time
+export TRAVELPAYOUTS_MARKER=806700     # your Partner ID
+export TRAVELPAYOUTS_SUBID=canal       # so channel clicks are reported separately
+
+flightwatch publish --dry-run          # print today's digest
+flightwatch publish                    # post it
+```
+
+The bot process publishes on its own once `CHANNEL_ID` exists (no cron needed). Every deal carries an attributed link (`marker.subid`), anything posted in the last 7 days is not repeated, and each post ends with "precios vistos hoy, sujetos a disponibilidad".
+
+Two honest notes. **Ryanair pays no commission**, so a Ryanair deal earns nothing directly; its link goes to an Aviasales search carrying your marker and only earns if Aviasales sells that route with another airline. And **a channel without an audience earns nothing**, so treat it as publishing: frequency, tone and real deals matter more than the code.
+
 ## Run it for free, every hour
 
 1. Fork the repo.
@@ -261,6 +280,7 @@ flightwatch providers                what each source needs
 flightwatch doctor [--live]          validate config, state and channels
 flightwatch test-notify              send a sample alert
 flightwatch bot [--data-dir DIR] [--interval 120] [--once]
+flightwatch publish [--dry-run] [--origins MAD,AGP] [--per-origin 2]
 ```
 
 | Exit code | Meaning |
@@ -282,9 +302,10 @@ src/flightwatch/
   engine.py         fetch → filter → rank → decide → notify → record
   store.py          SQLite: fares, alerts, runs
   notify.py         plain-text rendering (EN/ES), chunking, channel fan-out
+  publisher.py      daily channel digest: collect, dedupe, render, post
   providers/        ryanair.py, travelpayouts.py, amadeus.py, base.py
   bot/              Telegram bot: api.py, flow.py, storage.py, airports.py, app.py
-tests/              192 tests, fixtures captured from the real API, fake Telegram server
+tests/              205 tests, fixtures captured from the real API, fake Telegram server
 docs/ARCHITECTURE.md
 ```
 
@@ -301,7 +322,7 @@ Most of that 29 MB is the CPython interpreter itself. Requests are sequential on
 ## Development
 
 ```bash
-python -m unittest discover -s tests -t . -v   # 192 tests, no dependencies
+python -m unittest discover -s tests -t . -v   # 205 tests, no dependencies
 ruff check .                                   # lint
 ruff format --check .
 ```

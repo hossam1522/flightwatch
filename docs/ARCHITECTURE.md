@@ -176,6 +176,27 @@ Three rules the provider enforces:
 
 Rate limit is 300 requests/minute per token (`X-Rate-Limit`, `X-Rate-Limit-Reset: 60`); a run with a handful of watches uses one to six.
 
+## The channel publisher
+
+`publisher.py` is a third front-end: no watches, no users, just "what is cheap from these airports right now".
+
+```
+CHANNEL_ORIGINS ──▶ collect()   per origin: providers → best fare per destination
+                       │
+                       ▼
+                  ChannelStore.recently_posted()  ← posted(identity, price, posted_at)
+                       │
+                       ▼
+                  with_links()   affiliate link if the API gave one, else a search link
+                       │
+                       ▼
+                  render() → Telegram channel (HTML, <a href>)
+```
+
+- **Dedupe is per itinerary and 7 days.** A route/date already posted is not repeated, which is what keeps a daily channel from becoming noise.
+- **Two link modes.** `CHANNEL_LINK_MODE=affiliate` (default) attributes every deal with `marker.subid`; `provider` links to exactly the fare quoted. Ryanair pays nothing either way.
+- **One post a day**, tracked in `meta.last_date`, so a container restart mid-day does not double-post.
+
 ## The Telegram bot
 
 `flightwatch bot` is a second front-end over the same engine — not a fork of it. It adds three modules and reuses everything else.
@@ -208,7 +229,7 @@ Splitting per chat means the watch name rendered in an alert is the human name (
 
 ## Testing strategy
 
-192 tests, no network, no fixtures that drift:
+205 tests, no network, no fixtures that drift:
 
 | Layer | How it is tested |
 |---|---|
