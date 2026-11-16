@@ -13,8 +13,10 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
+from ..corridors import suggest_return
+from ..countries import airports_of, country_code, country_name
 from ..models import Watch
-from .airports import resolve_airport
+from .airports import format_airport, resolve_airport
 
 MONTHS = (
     "ene",
@@ -83,8 +85,10 @@ class Draft:
     chat_id: int
     step: str = "origin"
     origin: str | None = None
+    origin_codes: tuple[str, ...] = ()  # several airports when the origin is a country
     origin_label: str | None = None
     destination: str | None = None
+    destination_country: str | None = None
     destination_label: str | None = None
     month: str | None = None
     max_price: Decimal | None = None
@@ -95,12 +99,15 @@ class Draft:
 
     @property
     def anywhere(self) -> bool:
-        return self.destination is None
+        return self.destination is None and self.destination_country is None
 
     def route(self) -> str:
+        origins = "/".join(self.origin_codes or ((self.origin,) if self.origin else ()))
+        if self.destination_country:
+            return f"{origins} → {self.destination_label}"
         if self.anywhere:
-            return f"{self.origin} → donde sea"
-        return f"{self.origin} → {self.destination}"
+            return f"{origins} → donde sea"
+        return f"{origins} → {self.destination}"
 
 
 def prompt(draft: Draft) -> str:
@@ -153,10 +160,11 @@ def keyboard(draft: Draft, *, today: date | None = None) -> list[list[tuple[str,
             [("6-8 noches", "f:trip:6-8")],
         ]
     if draft.step == "return_from":
-        return [
-            [("↩️ Vuelvo al mismo", "f:return_same")],
-            [("🔄 Vuelvo desde otro", "f:return_other")],
-        ]
+        rows = [[("↩️ Vuelvo al mismo", "f:return_same")]]
+        for code, label in suggest_return(draft.destination or "", limit=3):
+            rows.append([(f"↩️ Desde {label}", f"f:return:{code}")])
+        rows.append([("🔄 Otro aeropuerto", "f:return_other")])
+        return rows
     if draft.step == "confirm":
         return [[("✅ Guardar alerta", "save"), ("✖️ Cancelar", "cancel")]]
     return None
@@ -171,17 +179,32 @@ def apply_text(draft: Draft, text: str, *, today: date | None = None) -> tuple[D
 
     if draft.step == "origin":
         code, label = _resolve(raw)
-        if code is None:
-            return (
-                draft,
-                "No conozco ese aeropuerto. Prueba con la ciudad (Madrid) o el código IATA (MAD).",
-            )
-        draft.origin, draft.origin_label, draft.step = code, label, "destination"
-        return draft, None
+        if code is not None:
+            draft.origin, draft.origin_codes = code, (code,)
+            draft.origin_label, draft.step = label, "destination"
+            return draft, None
+        country = country_code(raw)
+        if country:
+            codes = airports_of(country, limit=4)
+            draft.origin, draft.origin_codes = codes[0], codes
+            draft.origin_label = f"{country_name(country)} ({', '.join(codes)})"
+            draft.step = "destination"
+            return draft, None
+        return (
+            draft,
+            "No conozco ese aeropuerto. Prueba con la ciudad (Madrid), el código IATA (MAD)"
+            " o un país (España).",
+        )
 
     if draft.step == "destination":
         if _fold(raw) in ANYWHERE_WORDS:
-            draft.destination, draft.destination_label, draft.step = None, None, "month"
+            draft.destination, draft.destination_country = None, None
+            draft.destination_label, draft.step = None, "month"
+            return draft, None
+        country = country_code(raw)
+        if country:
+            draft.destination, draft.destination_country = None, country
+            draft.destination_label, draft.step = country_name(country), "month"
             return draft, None
         code, label = _resolve(raw)
         if code is None:
@@ -190,9 +213,10 @@ def apply_text(draft: Draft, text: str, *, today: date | None = None) -> tuple[D
                 "No conozco ese destino. Prueba con la ciudad (Roma) o el código (FCO), "
                 "o pulsa «Donde sea».",
             )
-        if code == draft.origin:
+        if code in (draft.origin_codes or (draft.origin,)):
             return draft, "Origen y destino son el mismo aeropuerto. Dime otro destino."
-        draft.destination, draft.destination_label, draft.step = code, label, "month"
+        draft.destination, draft.destination_country = code, None
+        draft.destination_label, draft.step = label, "month"
         return draft, None
 
     if draft.step == "month":
@@ -256,6 +280,13 @@ def apply_callback(draft: Draft, data: str) -> tuple[Draft, str | None]:
             draft.step = "confirm"
         return draft, None
 
+    if data.startswith("return:") and draft.step == "return_from":
+        code = data.split(":", 1)[1].upper()
+        draft.return_from = code
+        draft.return_label = format_airport(code).split(" (")[0]
+        draft.step = "confirm"
+        return draft, None
+
     if data == "return_same" and draft.step == "return_from":
         draft.return_from, draft.return_label, draft.step = None, None, "confirm"
         return draft, None
@@ -277,11 +308,12 @@ def to_watch(
     first = date(year, month, 1)
     last = date(year, month, calendar.monthrange(year, month)[1])
     start = max(first, today)
-    destination = () if draft.anywhere else (draft.destination,)
+    destination = (draft.destination,) if draft.destination else ()
     return Watch(
         name=f"{draft.route()} · {month_label(draft.month)}",
-        origins=(draft.origin,),
+        origins=draft.origin_codes or (draft.origin,),
         destinations=destination,
+        destination_country=draft.destination_country,
         date_from=start,
         date_to=last,
         max_price=draft.max_price,

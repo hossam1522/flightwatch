@@ -8,6 +8,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from flightwatch.config import ANYWHERE_ALIASES, ConfigError, load_config, parse_config
+from flightwatch.models import Watch
+from tests.helpers import make_fare
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "config.example.toml"
 
@@ -145,6 +147,46 @@ class ExampleFileTest(unittest.TestCase):
         with self.assertRaises(ConfigError) as ctx:
             load_config("/nonexistent/config.toml")
         self.assertIn("config.example.toml", str(ctx.exception))
+
+
+class CountryScopeTest(unittest.TestCase):
+    def write(self, body: str) -> Watch:
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.toml"
+            path.write_text(body)
+            return load_config(path).watches[0]
+
+    def test_country_destination_filters_instead_of_listing(self) -> None:
+        watch = self.write(
+            """
+            [[watch]]
+            name = "Italia"
+            from = "MAD"
+            to = "IT"
+            date_from = 2027-03-01
+            date_to = 2027-03-31
+            """
+        )
+        self.assertEqual(watch.destinations, ())
+        self.assertEqual(watch.destination_country, "IT")
+        self.assertIn("Italia", watch.route_label)
+        self.assertTrue(watch.allows(make_fare(destination="FCO", departure=date(2027, 3, 10))))
+        self.assertFalse(watch.allows(make_fare(destination="LIS", departure=date(2027, 3, 10))))
+
+    def test_country_origin_expands_to_its_main_airports(self) -> None:
+        watch = self.write(
+            """
+            [[watch]]
+            name = "Desde España"
+            from = "ES"
+            to = "FCO"
+            date_from = 2027-03-01
+            date_to = 2027-03-31
+            """
+        )
+        self.assertEqual(watch.origins[0], "MAD")
+        self.assertIn("BCN", watch.origins)
+        self.assertLessEqual(len(watch.origins), 6)
 
 
 if __name__ == "__main__":

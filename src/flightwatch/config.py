@@ -16,6 +16,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+from .countries import COUNTRIES, MAX_COUNTRY_ORIGINS, airports_of
 from .models import Watch
 
 DEFAULT_CONFIG_NAME = "config.toml"
@@ -137,10 +138,10 @@ def _build_watch(entry: Any, defaults: dict[str, Any], index: int) -> Watch:
     if not name:
         raise ConfigError(f"[[watch]] #{index}: `name` cannot be empty")
 
-    origins = _iata_list(entry.get("from"), f"{name}: `from`")
+    origins = _origin_list(entry.get("from"), f"{name}: `from`")
     if not origins:
         raise ConfigError(f"{name}: `from` is required (one or more departure IATA codes)")
-    destinations = _iata_list(entry.get("to"), f"{name}: `to`", allow_anywhere=True)
+    destinations, destination_country = _destination_list(entry.get("to"), f"{name}: `to`")
 
     date_from = _as_date(entry.get("date_from"), f"{name}: `date_from`")
     date_to = _as_date(entry.get("date_to"), f"{name}: `date_to`")
@@ -169,6 +170,11 @@ def _build_watch(entry: Any, defaults: dict[str, Any], index: int) -> Watch:
             raise ConfigError(
                 f"{name}: `return_from` (open-jaw) needs `round_trip = true` and `trip_days`"
             )
+        if destination_country and country_code_of(return_from) == destination_country:
+            raise ConfigError(
+                f"{name}: `return_from` is in the destination country;"
+                " a country destination needs a return airport elsewhere"
+            )
         if return_from in destinations:
             raise ConfigError(f"{name}: `return_from` must differ from the destination")
         if return_from in origins:
@@ -180,6 +186,7 @@ def _build_watch(entry: Any, defaults: dict[str, Any], index: int) -> Watch:
         name=name,
         origins=origins,
         destinations=destinations,
+        destination_country=destination_country,
         date_from=date_from,
         date_to=date_to,
         max_price=max_price,
@@ -202,6 +209,39 @@ def _build_watch(entry: Any, defaults: dict[str, Any], index: int) -> Watch:
         adults=_as_int(entry.get("adults", defaults["adults"]), f"{name}: `adults`"),
         return_from=return_from,
     )
+
+
+def _origin_list(value: Any, field: str) -> tuple[str, ...]:
+    """Airports, or a country that expands to its main airports."""
+    if value is None:
+        return ()
+    items = value if isinstance(value, (list, tuple)) else [value]
+    codes: list[str] = []
+    for item in items:
+        if isinstance(item, str) and len(item.strip()) == 2 and item.strip().upper() in COUNTRIES:
+            for airport in airports_of(item.strip().upper(), limit=MAX_COUNTRY_ORIGINS):
+                if airport not in codes:
+                    codes.append(airport)
+            continue
+        for code in _iata_list(item, field):
+            if code not in codes:
+                codes.append(code)
+    return tuple(codes)
+
+
+def _destination_list(value: Any, field: str) -> tuple[tuple[str, ...], str | None]:
+    """Airports, "anywhere", or a single country (which filters instead of listing)."""
+    if value is None:
+        return (), None
+    if isinstance(value, str) and len(value.strip()) == 2 and value.strip().upper() in COUNTRIES:
+        return (), value.strip().upper()
+    return _iata_list(value, field, allow_anywhere=True), None
+
+
+def country_code_of(airport: str) -> str | None:
+    from .countries import country_of
+
+    return country_of(airport)
 
 
 def _as_optional_iata(value: Any, field: str) -> str | None:

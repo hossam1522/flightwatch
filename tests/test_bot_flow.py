@@ -190,6 +190,47 @@ class ConversationTest(unittest.TestCase):
         self.assertIsNone(state.return_from)
         self.assertIsNone(flow.to_watch(state, today=self.today).return_from)
 
+    def test_a_country_as_destination(self) -> None:
+        state = draft()
+        for text in ("Madrid", "Italia", "marzo", "60"):
+            state, error = flow.apply_text(state, text, today=self.today)
+            self.assertIsNone(error, text)
+        self.assertEqual(state.destination_country, "IT")
+        self.assertIsNone(state.destination)
+        watch = flow.to_watch(state, today=self.today)
+        self.assertEqual(watch.destination_country, "IT")
+        self.assertEqual(watch.destinations, ())
+        self.assertIn("Italia", flow.summary(state))
+
+    def test_a_country_as_origin_expands_to_its_airports(self) -> None:
+        state = draft()
+        state, error = flow.apply_text(state, "España", today=self.today)
+        self.assertIsNone(error)
+        self.assertEqual(len(state.origin_codes), 4)
+        self.assertEqual(state.origin_codes[0], "MAD")
+        watch = flow.to_watch(self.complete_after(state), today=self.today)
+        self.assertEqual(watch.origins, state.origin_codes)
+
+    def complete_after(self, state):
+        for text in ("Roma", "marzo", "60"):
+            state, _ = flow.apply_text(state, text, today=self.today)
+        return state
+
+    def test_classic_corridors_suggest_the_return_airport(self) -> None:
+        state = draft()
+        for text in ("Madrid", "Praga", "marzo", "60"):
+            state, _ = flow.apply_text(state, text, today=self.today)
+        state, _ = flow.apply_callback(state, "f:trip:3-5")
+        buttons = flow.keyboard(state)
+        labels = [label for row in buttons for label, _ in row]
+        self.assertTrue(any("Viena" in label for label in labels), labels)
+        self.assertTrue(any("Budapest" in label for label in labels), labels)
+
+        state, error = flow.apply_callback(state, "f:return:VIE")
+        self.assertIsNone(error)
+        self.assertEqual(state.return_from, "VIE")
+        self.assertEqual(state.step, "confirm")
+
     def test_providers_can_be_chosen_when_saving(self) -> None:
         watch = flow.to_watch(
             self.complete(), today=self.today, providers=("ryanair", "travelpayouts")

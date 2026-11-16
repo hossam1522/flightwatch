@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
+from .countries import country_name, country_of
+
 CURRENCY_SYMBOLS = {"EUR": "€", "USD": "$", "GBP": "£"}
 
 WEEKDAYS = {
@@ -119,6 +121,7 @@ class Watch:
     market: str = "en-gb"
     adults: int = 1
     return_from: str | None = None  # open-jaw: fly back from another airport
+    destination_country: str | None = None  # "anywhere in Italy"
 
     @property
     def anywhere(self) -> bool:
@@ -127,7 +130,12 @@ class Watch:
     @property
     def route_label(self) -> str:
         origins = "/".join(self.origins)
-        destinations = "/".join(self.destinations) if self.destinations else "anywhere"
+        if self.destinations:
+            destinations = "/".join(self.destinations)
+        elif self.destination_country:
+            destinations = country_name(self.destination_country)
+        else:
+            destinations = "anywhere"
         label = f"{origins} → {destinations}"
         if self.return_from:
             label += f" (vuelta desde {self.return_from})"
@@ -138,6 +146,8 @@ class Watch:
         if fare.origin.upper() not in self.origins:
             return False
         if self.destinations and fare.destination.upper() not in self.destinations:
+            return False
+        if self.destination_country and country_of(fare.destination) != self.destination_country:
             return False
         if not (self.date_from <= fare.departure <= self.date_to):
             return False
