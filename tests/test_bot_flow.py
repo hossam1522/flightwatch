@@ -210,6 +210,13 @@ class ConversationTest(unittest.TestCase):
         self.assertEqual(state.origin, "AGP")
         self.assertEqual(state.step, "destination")
 
+    def test_a_typo_works_as_destination_too(self) -> None:
+        state, _ = flow.apply_text(draft(), "madrid", today=self.today)
+        state, error = flow.apply_text(state, "Magala", today=self.today)
+        self.assertIsNone(error)
+        self.assertEqual(state.destination, "AGP")
+        self.assertEqual(state.step, "month")
+
     def test_three_letters_never_become_a_fake_code(self) -> None:
         state, error = flow.apply_text(draft(), "Mal", today=self.today)
         self.assertIsNone(error)

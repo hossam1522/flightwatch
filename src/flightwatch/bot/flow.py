@@ -252,11 +252,12 @@ def apply_text(draft: Draft, text: str, *, today: date | None = None) -> tuple[D
                 draft.step, draft.choose_target, draft.query = "choose", "destination", raw
                 draft.options = options
                 return draft, None
-            return (
-                draft,
-                "No conozco ese destino. Prueba con la ciudad (Roma) o el código (FCO), "
-                "o pulsa «Donde sea».",
-            )
+            else:
+                return (
+                    draft,
+                    "No conozco ese destino. Prueba con la ciudad (Roma) o el código (FCO), "
+                    "o pulsa «Donde sea».",
+                )
         if code in (draft.origin_codes or (draft.origin,)):
             return draft, "Origen y destino son el mismo aeropuerto. Dime otro destino."
         _set_destination(draft, code, label)
