@@ -22,6 +22,17 @@ def fixture(name: str) -> dict:
     return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
 
 
+def empty_calendar_then(list_fixture: str):
+    """Fake net.get_json: empty per-day payloads, then the given list payload."""
+
+    def fake(url: str, params: dict | None = None, **kwargs: object) -> dict:
+        if "cheapestPerDay" in url:
+            return {"outbound": {"fares": []}, "inbound": {"fares": []}}
+        return fixture(list_fixture)
+
+    return fake
+
+
 class RegistryTest(unittest.TestCase):
     def test_every_provider_is_registered_under_its_name(self) -> None:
         for name, provider in PROVIDERS.items():
@@ -75,24 +86,83 @@ class RyanairTest(unittest.TestCase):
             self.assertEqual(len(fare.destination), 3)
             self.assertGreater(fare.price, Decimal("0"))
 
-    def test_one_way_query_uses_the_window_and_a_valid_limit(self) -> None:
+    def test_fixed_destination_uses_the_per_day_calendar(self) -> None:
         watch = make_watch(round_trip=False)
-        with patch("flightwatch.net.get_json", return_value={"fares": []}) as mocked:
-            self.provider.search(watch)
+        payload = fixture("ryanair_ow_per_day.json")
+        with patch("flightwatch.net.get_json", return_value=payload) as mocked:
+            fares = self.provider.search(watch)
+        url = mocked.call_args.args[0]
         params = mocked.call_args.kwargs["params"]
-        self.assertEqual(params["departureAirportIataCode"], "MAD")
-        self.assertEqual(params["arrivalAirportIataCode"], "FCO")
-        self.assertEqual(params["outboundDepartureDateFrom"], "2027-02-01")
-        self.assertEqual(params["limit"], 50)
+        self.assertIn("/oneWayFares/MAD/FCO/cheapestPerDay", url)
+        self.assertEqual(params["outboundMonthOfDate"], "2027-02-01")
+        self.assertEqual(len(fares), len(payload["outbound"]["fares"]))
+        self.assertIsNone(fares[0].return_date)
+        self.assertTrue(fares[0].booking_url)
 
-    def test_round_trip_query_stays_under_the_api_limit(self) -> None:
+    def test_round_trip_calendar_pairs_the_cheapest_return_leg(self) -> None:
         watch = make_watch(round_trip=True, trip_days=(3, 5))
-        with patch("flightwatch.net.get_json", return_value={"fares": []}) as mocked:
+        with patch("flightwatch.net.get_json", return_value=fixture("ryanair_rt_per_day.json")):
+            fares = self.provider.search(watch)
+        self.assertTrue(all(fare.return_date for fare in fares))
+        cheapest = min(fares, key=lambda fare: fare.price)
+        # 2027-02-02 outbound 23.99 + 2027-02-05 inbound 28.63
+        self.assertEqual(cheapest.price, Decimal("52.62"))
+        self.assertEqual(cheapest.departure, date(2027, 2, 2))
+        self.assertEqual(cheapest.return_date, date(2027, 2, 5))
+        self.assertEqual(cheapest.trip_days, 3)
+
+    def test_anywhere_uses_the_cheapest_list_endpoint(self) -> None:
+        watch = make_watch(destinations=())
+        with patch(
+            "flightwatch.net.get_json", return_value=fixture("ryanair_anywhere.json")
+        ) as mocked:
+            fares = self.provider.search(watch)
+        url = mocked.call_args.args[0]
+        params = mocked.call_args.kwargs["params"]
+        self.assertTrue(url.endswith("/oneWayFares"))
+        self.assertNotIn("arrivalAirportIataCode", params)
+        self.assertEqual(params["limit"], 50)
+        self.assertTrue(fares)
+
+    def test_empty_calendar_falls_back_to_the_list_endpoint(self) -> None:
+        watch = make_watch(round_trip=False)
+        with patch(
+            "flightwatch.net.get_json", side_effect=empty_calendar_then("ryanair_one_way.json")
+        ) as mocked:
+            fares = self.provider.search(watch)
+        self.assertEqual(mocked.call_count, 2)
+        self.assertTrue(fares)
+
+    def test_round_trip_list_fallback_stays_under_the_api_limit(self) -> None:
+        watch = make_watch(round_trip=True, trip_days=(3, 5))
+        with patch(
+            "flightwatch.net.get_json", side_effect=empty_calendar_then("ryanair_round_trip.json")
+        ) as mocked:
             self.provider.search(watch)
         params = mocked.call_args.kwargs["params"]
         self.assertEqual(params["limit"], 20)
         self.assertEqual(params["durationFrom"], 3)
         self.assertEqual(params["inboundDepartureDateFrom"], "2027-02-04")
+
+    def test_calendar_covers_every_month_of_the_window(self) -> None:
+        watch = make_watch(
+            round_trip=False,
+            date_from=date(2027, 1, 15),
+            date_to=date(2027, 3, 10),
+        )
+        with patch(
+            "flightwatch.net.get_json", side_effect=empty_calendar_then("ryanair_one_way.json")
+        ) as mocked:
+            self.provider.search(watch)
+        months = [
+            call.kwargs["params"]["outboundMonthOfDate"]
+            for call in mocked.call_args_list
+            if "outboundMonthOfDate" in call.kwargs["params"]
+        ]
+        # empty calendar → each month falls back to the list endpoint as well
+        self.assertIn("2027-01-01", months)
+        self.assertIn("2027-02-01", months)
+        self.assertIn("2027-03-01", months)
 
     def test_bad_payload_is_a_provider_error(self) -> None:
         with (

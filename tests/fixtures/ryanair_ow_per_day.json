@@ -1,0 +1,118 @@
+{
+ "outbound": {
+  "maxFare": {
+   "day": "2027-02-05",
+   "arrivalDate": "2027-02-06T00:20:00",
+   "departureDate": "2027-02-05T21:55:00",
+   "price": {
+    "value": 60.99,
+    "valueMainUnit": "60",
+    "valueFractionalUnit": "99",
+    "currencyCode": "EUR",
+    "currencySymbol": "€"
+   },
+   "soldOut": false,
+   "unavailable": false
+  },
+  "minFare": {
+   "day": "2027-02-09",
+   "arrivalDate": "2027-02-09T08:25:00",
+   "departureDate": "2027-02-09T06:00:00",
+   "price": {
+    "value": 19.99,
+    "valueMainUnit": "19",
+    "valueFractionalUnit": "99",
+    "currencyCode": "EUR",
+    "currencySymbol": "€"
+   },
+   "soldOut": false,
+   "unavailable": false
+  },
+  "fares": [
+   {
+    "day": "2027-02-01",
+    "arrivalDate": "2027-02-01T09:20:00",
+    "departureDate": "2027-02-01T06:55:00",
+    "price": {
+     "value": 30.31,
+     "valueMainUnit": "30",
+     "valueFractionalUnit": "31",
+     "currencyCode": "EUR",
+     "currencySymbol": "€"
+    },
+    "soldOut": false,
+    "unavailable": false
+   },
+   {
+    "day": "2027-02-02",
+    "arrivalDate": "2027-02-02T15:55:00",
+    "departureDate": "2027-02-02T13:30:00",
+    "price": {
+     "value": 23.99,
+     "valueMainUnit": "23",
+     "valueFractionalUnit": "99",
+     "currencyCode": "EUR",
+     "currencySymbol": "€"
+    },
+    "soldOut": false,
+    "unavailable": false
+   },
+   {
+    "day": "2027-02-03",
+    "arrivalDate": "2027-02-03T16:40:00",
+    "departureDate": "2027-02-03T14:15:00",
+    "price": {
+     "value": 28.63,
+     "valueMainUnit": "28",
+     "valueFractionalUnit": "63",
+     "currencyCode": "EUR",
+     "currencySymbol": "€"
+    },
+    "soldOut": false,
+    "unavailable": false
+   },
+   {
+    "day": "2027-02-04",
+    "arrivalDate": "2027-02-04T19:05:00",
+    "departureDate": "2027-02-04T16:40:00",
+    "price": {
+     "value": 38.99,
+     "valueMainUnit": "38",
+     "valueFractionalUnit": "99",
+     "currencyCode": "EUR",
+     "currencySymbol": "€"
+    },
+    "soldOut": false,
+    "unavailable": false
+   },
+   {
+    "day": "2027-02-05",
+    "arrivalDate": "2027-02-06T00:20:00",
+    "departureDate": "2027-02-05T21:55:00",
+    "price": {
+     "value": 60.99,
+     "valueMainUnit": "60",
+     "valueFractionalUnit": "99",
+     "currencyCode": "EUR",
+     "currencySymbol": "€"
+    },
+    "soldOut": false,
+    "unavailable": false
+   },
+   {
+    "day": "2027-02-06",
+    "arrivalDate": "2027-02-06T23:15:00",
+    "departureDate": "2027-02-06T20:50:00",
+    "price": {
+     "value": 29.19,
+     "valueMainUnit": "29",
+     "valueFractionalUnit": "19",
+     "currencyCode": "EUR",
+     "currencySymbol": "€"
+    },
+    "soldOut": false,
+    "unavailable": false
+   }
+  ]
+ }
+}
