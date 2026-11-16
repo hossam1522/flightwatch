@@ -25,6 +25,7 @@ date_to = 2027-02-28
 round_trip = true
 trip_days = [3, 5]
 max_price = 45
+# depart_weekdays = "lun-jue"   # only fly out Monday-Thursday
 
 # --- Cheapest anywhere from Madrid, one way --------------------------------
 [[watch]]
@@ -56,3 +57,12 @@ max_alerts = 5
 # date_to = 2027-06-30
 # max_price = 80
 # providers = ["travelpayouts", "ryanair"]
+
+# --- Fechas más finas -------------------------------------------------------
+# date_from/date_to ya acotan la ventana; depart_weekdays filtra el día de salida
+# ("lun-jue", "finde", "vie-lun", ["lun", "jue"]). La vuelta la decide trip_days.
+
+# --- Entorno del bot --------------------------------------------------------
+# QUIET_HOURS=23-8          # no avisar de noche; resumen al terminar
+# CACHE_TTL_SECONDS=900     # caché compartida de proveedores (0 la desactiva)
+# WATCHDOG_STALE_SECONDS=900 # avisar al admin si el bot se queda mudo
