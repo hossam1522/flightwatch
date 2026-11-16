@@ -130,6 +130,15 @@ Unknown keys are a hard error, with a suggestion: `maxprice` → *"did you mean 
 
 Adding a provider is one file and one registry line — see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#adding-a-provider).
 
+**Getting paid: Partner ID (the old "marker").** Travelpayouts assigns it automatically when you sign up — no creation needed — and shows it in the lower-left corner of the dashboard. Set it as `TRAVELPAYOUTS_MARKER` and every alert link carries it, so a booking within the 30-day cookie window is credited to you:
+
+```bash
+export TRAVELPAYOUTS_MARKER=123456
+export TRAVELPAYOUTS_SUBID=telegram_bot   # optional: "marker=123456.telegram_bot"
+```
+
+The SubID splits statistics by surface (`telegram_bot`, `channel`, `web`), and only letters, digits and `_` are allowed. Without the marker the links work but nobody gets paid.
+
 **What Travelpayouts data is (and isn't).** It is Aviasales' own cache of fares its users found in the last few days (2–7 day TTL), for any airline, plus the agency that found them — the `gate` field (`Kiwi.com`, `Clickavia`, `Tickets`…), which the alert shows as "vía Kiwi.com". It is **not** Skyscanner's or Kiwi's inventory: those are separate metasearch engines with partner-only APIs. "Anywhere" works, but only near-term (roughly the next weeks), because that is all the cache holds; for a future month pick a destination or let Ryanair handle it. Token: `travelpayouts.com` → profile → API token.
 
 ## Notifications
@@ -187,6 +196,7 @@ What a user sees:
 | `/list` | See your watches, pause/resume/search/delete each one |
 | `/check` | Run every active watch right now |
 | `/status` | Interval, active alerts, which providers are ready, last check, best price seen |
+| `/borrar` | Delete your alerts, price history and registration |
 | `/interval 60` | How often that chat is checked (30–1440 min) |
 | `/cancel`, `/help` | Stop a half-finished flow, or see the command list |
 
@@ -274,7 +284,7 @@ src/flightwatch/
   notify.py         plain-text rendering (EN/ES), chunking, channel fan-out
   providers/        ryanair.py, travelpayouts.py, amadeus.py, base.py
   bot/              Telegram bot: api.py, flow.py, storage.py, airports.py, app.py
-tests/              188 tests, fixtures captured from the real API, fake Telegram server
+tests/              192 tests, fixtures captured from the real API, fake Telegram server
 docs/ARCHITECTURE.md
 ```
 
@@ -291,7 +301,7 @@ Most of that 29 MB is the CPython interpreter itself. Requests are sequential on
 ## Development
 
 ```bash
-python -m unittest discover -s tests -t . -v   # 188 tests, no dependencies
+python -m unittest discover -s tests -t . -v   # 192 tests, no dependencies
 ruff check .                                   # lint
 ruff format --check .
 ```
@@ -320,5 +330,7 @@ The suite never touches the network: provider payloads are recorded fixtures, HT
 MIT — see [LICENSE](LICENSE).
 
 *Not affiliated with Ryanair, Travelpayouts or Amadeus. Providers' terms of use are your responsibility; this tool is built for low-frequency personal monitoring.*
+
+Data the bot stores, and how to delete it: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 🇪🇸 [Léeme en español](README.es.md)

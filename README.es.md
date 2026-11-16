@@ -124,6 +124,7 @@ Qué ve el usuario:
 | `/check` | Buscar ya en todas las activas |
 | `/status` | Intervalo, alertas activas, proveedores listos, último chequeo y mejor precio visto |
 | `/interval 60` | Cada cuántos minutos reviso ese chat (30–1440) |
+| `/borrar` | Borrar tus alertas, historial y registro |
 | `/cancel`, `/help` | Cancelar lo que estabas escribiendo / ver la ayuda |
 
 Detalles que importan si lo autohospedas:
@@ -147,6 +148,17 @@ FLIGHTWATCH_MODE=commercial flightwatch check        # ryanair se salta, travelp
 ```
 
 Si algún día quieres cobrar: 1) afiliados de Travelpayouts (gratis y legal hoy), 2) API de partner de Skyscanner o afiliados de Kiwi (solicitud y reglas de atribución; ahí sí hay inventario en vivo), 3) **nunca** scraping de Google Flights o Skyscanner: rompe cada semana, incumple sus términos y es lo primero que mira una tienda de apps o un abogado. Y antes de cobrar: frescura del precio (una tarifa cacheada puede haber volado) y política de privacidad si guardas datos.
+
+### Cobrar por las reservas: el Partner ID (antes "marker")
+
+Travelpayouts te lo asigna al registrarte, no hay que crearlo: está en la esquina inferior izquierda del panel. Se pone en `TRAVELPAYOUTS_MARKER` y todos los enlaces de los avisos lo llevan, así que una reserva dentro de los 30 días de cookie se te acredita:
+
+```bash
+export TRAVELPAYOUTS_MARKER=123456
+export TRAVELPAYOUTS_SUBID=telegram_bot   # opcional: "marker=123456.telegram_bot"
+```
+
+El SubID separa estadísticas por superficie (`telegram_bot`, `canal`, `web`); solo admite letras, números y `_`. Sin marker los enlaces funcionan pero no cobra nadie.
 
 ## Gratis cada dos horas
 
@@ -186,6 +198,6 @@ Códigos de salida: `0` todo bien, `1` error, `2` hay avisos (útil en scripts).
 - Los precios son **por persona**, tal y como los da el proveedor. Sin conversión de divisa ni equipaje.
 - No reserva: cada aviso lleva un enlace a Google Flights.
 - El endpoint de Ryanair es público pero no documentado; úsalo con cabeza (cada horas, no cada segundo) y para uso personal.
-- Tests: `python -m unittest discover -s tests -t . -v` (188 tests, sin red).
+- Tests: `python -m unittest discover -s tests -t . -v` (192 tests, sin red).
 
 Licencia MIT.

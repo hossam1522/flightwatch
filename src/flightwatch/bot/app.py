@@ -36,6 +36,7 @@ COMMANDS: list[tuple[str, str]] = [
     ("status", "Estado y proveedores"),
     ("interval", "Cada cuánto avisar"),
     ("cancel", "Cancelar lo que estoy escribiendo"),
+    ("borrar", "Borrar mis datos"),
     ("help", "Ayuda"),
 ]
 
@@ -56,6 +57,7 @@ HELP = """<b>Comandos</b>
 /check — buscar ahora mismo en todas
 /interval 60 — cada cuántos minutos reviso (30-1440)
 /cancel — cancelar lo que estás escribiendo
+/borrar — borrar tus alertas, historial y registro
 /help — esto
 
 <b>Trucos</b>
@@ -233,6 +235,12 @@ class Bot:
             return
         if data == "nav:help":
             self._say(chat_id, HELP, html=True)
+            return
+        if data == "forget:yes":
+            self._forget(chat_id)
+            return
+        if data == "forget:no":
+            self._say(chat_id, "Nada borrado.")
             return
         if data == "save":
             self._save(chat_id)
@@ -457,6 +465,8 @@ class Bot:
             self._check(
                 chat_id, [stored.watch for stored in self.store.watches(chat_id, active_only=True)]
             )
+        elif command in {"/borrar", "/stop"}:
+            self._forget_prompt(chat_id)
         elif command == "/cancel":
             if self.drafts.pop(chat_id, None) is None:
                 self._say(chat_id, "No había nada a medias.")
@@ -477,6 +487,24 @@ class Bot:
             )
         else:
             self._say(chat_id, "No conozco ese comando. /help para ver la lista.")
+
+    def _forget_prompt(self, chat_id: int) -> None:
+        self._say(
+            chat_id,
+            "Esto borra tus alertas, tu historial de precios y tu registro en el bot.\n¿Seguro?",
+            keyboard=[[("Sí, borrar todo", "forget:yes"), ("No", "forget:no")]],
+            html=True,
+        )
+
+    def _forget(self, chat_id: int) -> None:
+        self.drafts.pop(chat_id, None)
+        self.store.delete_user(chat_id)
+        database = self.store.chat_db(chat_id)
+        try:
+            database.unlink(missing_ok=True)
+        except OSError as exc:
+            log.warning("could not remove %s: %s", database, exc)
+        self._say(chat_id, "🗑 Borrado todo. Si vuelves, /start y empezamos de cero.")
 
     def _set_interval(self, chat_id: int, argument: str) -> None:
         if not argument:

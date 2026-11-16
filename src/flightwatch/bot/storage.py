@@ -236,6 +236,12 @@ class BotStore:
             )
             return cursor.rowcount > 0
 
+    def delete_user(self, chat_id: int) -> None:
+        """Erase the user and every subscription: the GDPR "forget me" path."""
+        with self._db() as db:
+            db.execute("DELETE FROM watches WHERE chat_id = ?", (chat_id,))
+            db.execute("DELETE FROM users WHERE chat_id = ?", (chat_id,))
+
     # -- per-chat fare database -------------------------------------------
     def chat_db(self, chat_id: int) -> Path:
         directory = self.path.parent / "chats"

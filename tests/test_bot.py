@@ -216,6 +216,27 @@ class BotTest(unittest.TestCase):
         self.tap("w:deln:w1")
         self.assertEqual(len(self.bot.store.watches(CHAT)), 1)
 
+    def test_forget_erases_user_watches_and_history(self) -> None:
+        self.seed_watch()
+        self.say("/check")  # creates the chat database
+        database = self.bot.store.chat_db(CHAT)
+        self.assertTrue(database.exists())
+
+        self.say("/borrar")
+        self.assertIn("borra tus alertas", self.fake.last_text())
+        self.tap("forget:yes")
+
+        self.assertEqual(self.bot.store.watches(CHAT), [])
+        self.assertNotIn(CHAT, self.bot.store.chats())
+        self.assertFalse(database.exists())
+        self.assertIn("Borrado todo", self.fake.last_text())
+
+    def test_forget_can_be_cancelled(self) -> None:
+        self.seed_watch()
+        self.say("/borrar")
+        self.tap("forget:no")
+        self.assertEqual(len(self.bot.store.watches(CHAT)), 1)
+
     def test_index_commands(self) -> None:
         self.seed_watch()
         self.say("/pause 1")

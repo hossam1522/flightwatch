@@ -250,6 +250,22 @@ class TravelpayoutsTest(unittest.TestCase):
             fares = self.provider(TRAVELPAYOUTS_MARKER="12345").search(watch)
         self.assertIn("marker=12345", fares[0].booking_url)
 
+    def test_marker_and_subid_build_the_attribution_parameter(self) -> None:
+        watch = make_watch(round_trip=True, trip_days=(3, 5))
+        payload = fixture("travelpayouts_grouped.json")
+        with patch("flightwatch.net.get_json", side_effect=routing(**{"grouped_prices": payload})):
+            fares = self.provider(
+                TRAVELPAYOUTS_MARKER="123456", TRAVELPAYOUTS_SUBID="TG Alert Bot!"
+            ).search(watch)
+        self.assertIn("marker=123456.tgalertbot", fares[0].booking_url)
+
+    def test_no_marker_means_no_marker_parameter(self) -> None:
+        watch = make_watch(round_trip=True, trip_days=(3, 5))
+        payload = fixture("travelpayouts_grouped.json")
+        with patch("flightwatch.net.get_json", side_effect=routing(**{"grouped_prices": payload})):
+            fares = self.provider().search(watch)
+        self.assertNotIn("marker=", fares[0].booking_url)
+
     def test_empty_grouped_falls_back_to_the_month_matrix(self) -> None:
         watch = make_watch(round_trip=False)
         matrix = fixture("travelpayouts_month_matrix.json")

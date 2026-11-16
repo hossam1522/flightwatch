@@ -61,6 +61,7 @@ class TravelpayoutsProvider(Provider):
     def __init__(self, env: Any = None) -> None:
         super().__init__(env)
         self._link_base = self.env.get("TRAVELPAYOUTS_BASE", DEFAULT_LINK_BASE).rstrip("/")
+        self._attribution = _attribution(self.env)
 
     def search(self, watch: Watch) -> list[Fare]:
         token = self.env.get("TRAVELPAYOUTS_TOKEN")
@@ -227,10 +228,9 @@ class TravelpayoutsProvider(Provider):
             url = link.strip()
             if url.startswith("/"):
                 url = f"{self._link_base}{url}"
-            marker = self.env.get("TRAVELPAYOUTS_MARKER")
-            if marker:
+            if self._attribution:
                 separator = "&" if "?" in url else "?"
-                url = f"{url}{separator}marker={urllib.parse.quote(marker)}"
+                url = f"{url}{separator}marker={urllib.parse.quote(self._attribution)}"
             return url
         return google_flights_url(origin, destination, departure, return_date)
 
@@ -304,6 +304,22 @@ class TravelpayoutsProvider(Provider):
         if payload.get("success") is False or payload.get("error"):
             raise ProviderError(f"travelpayouts: {payload.get('error') or 'request rejected'}")
         return payload
+
+
+def _attribution(env: Any) -> str:
+    """``marker`` param: the Partner ID, optionally with a SubID for reporting.
+
+    Travelpayouts calls the Partner ID "marker" and lets you append ``.subid``
+    to split statistics per surface (bot, channel, web). SubIDs may only contain
+    letters, digits and underscores.
+    """
+    partner = str(env.get("TRAVELPAYOUTS_MARKER") or "").strip()
+    subid = str(env.get("TRAVELPAYOUTS_SUBID") or "").strip().lower()
+    if subid:
+        subid = "".join(ch for ch in subid if ch.isalnum() or ch == "_")[:64]
+    if not partner:
+        return ""
+    return f"{partner}.{subid}" if subid else partner
 
 
 def _matches_trip_style(watch: Watch, return_date: date | None) -> bool:
