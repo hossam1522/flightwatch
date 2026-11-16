@@ -264,6 +264,16 @@ class ConversationTest(unittest.TestCase):
         self.assertEqual(state.day_to, date(2026, 12, 31))
         self.assertEqual(state.step, "weekdays")
 
+    def test_weekday_buttons_send_numbers(self) -> None:
+        state = draft()
+        for text in ("madrid", "praga", "diciembre"):
+            state, _ = flow.apply_text(state, text, today=self.today)
+        state, _ = flow.apply_callback(state, "f:win:last")
+        state, error = flow.apply_callback(state, "f:wd:0-3")
+        self.assertIsNone(error)
+        self.assertEqual(state.weekdays, (0, 1, 2, 3))
+        self.assertEqual(state.step, "budget")
+
     def test_first_and_last_week_buttons(self) -> None:
         state = draft()
         for text in ("madrid", "roma", "diciembre"):

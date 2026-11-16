@@ -82,7 +82,12 @@ def parse_weekdays(value: object) -> tuple[int, ...] | None:
                 continue
             if "-" in chunk:
                 start_text, _, end_text = chunk.partition("-")
-                start, end = NAMES.get(start_text), NAMES.get(end_text)
+                start = int(start_text) if start_text.isdigit() else NAMES.get(start_text)
+                end = int(end_text) if end_text.isdigit() else NAMES.get(end_text)
+                if not (isinstance(start, int) and 0 <= start <= 6):
+                    start = None
+                if not (isinstance(end, int) and 0 <= end <= 6):
+                    end = None
                 if start is None or end is None:
                     raise ValueError(f"unknown weekday range: {chunk!r}")
                 day = start
@@ -92,8 +97,8 @@ def parse_weekdays(value: object) -> tuple[int, ...] | None:
                         break
                     day = (day + 1) % 7
                 continue
-            day = NAMES.get(chunk)
-            if day is None:
+            day = int(chunk) if chunk.isdigit() else NAMES.get(chunk)
+            if not isinstance(day, int) or not 0 <= day <= 6:
                 raise ValueError(f"unknown weekday: {chunk!r}")
             days.append(day)
     if not days:
