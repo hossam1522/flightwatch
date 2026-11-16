@@ -145,6 +145,19 @@ class BotTest(unittest.TestCase):
         self.assertEqual(watch.max_price, Decimal("45.00"))
         self.assertIn("guardada", self.fake.last_text().lower())
 
+    def test_country_watch_survives_a_restart(self) -> None:
+        self.say("/new")
+        self.say("madrid")
+        self.say("italia")
+        self.say("marzo")
+        self.say("60")
+        self.tap("f:trip:one")
+        self.tap("save")
+        reopened = Bot(api=self.api, data_dir=self._tmp.name, interval_minutes=120, env={})
+        watch = reopened.store.watches(CHAT)[0].watch
+        self.assertEqual(watch.destination_country, "IT")
+        self.assertIn("Italia", watch.route_label)
+
     def test_open_jaw_watch_through_the_chat(self) -> None:
         self.say("/new")
         self.say("madrid")

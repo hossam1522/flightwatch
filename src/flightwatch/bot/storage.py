@@ -295,6 +295,7 @@ def _to_spec(watch: Watch) -> dict[str, object]:
         "market": watch.market,
         "adults": watch.adults,
         "return_from": watch.return_from,
+        "destination_country": watch.destination_country,
     }
 
 
@@ -319,4 +320,5 @@ def _from_spec(spec: str) -> Watch:
         market=str(data.get("market", "es-es")),
         adults=int(data.get("adults", 1)),
         return_from=data.get("return_from") or None,
+        destination_country=data.get("destination_country") or None,
     )
