@@ -78,6 +78,8 @@ HELP = """<b>Crear</b>
 · Presupuesto: un número, o «sin límite» si solo quieres que te avise de bajadas.
 · Los precios son por persona, ida y vuelta cuando la pides.
 · Si un día no hay nada, sigo mirando: te escribo con el mejor precio visto.
+· Por la noche los avisos llegan igual, pero sin sonido. Si no quieres ninguno,
+  silencia este chat en Telegram: sigo vigilando y los precios quedan guardados.
 
 Solo consulto tarifas públicas (Ryanair y Travelpayouts). Nada de scraping de HTML."""
 
@@ -143,7 +145,6 @@ class Bot:
         self._stale_seconds = int(self.env.get("WATCHDOG_STALE_SECONDS", "900") or 900)
         self.quiet = parse_quiet_hours(self.env.get("QUIET_HOURS", ""))
         self.username: str | None = self.env.get("BOT_USERNAME") or None
-        self._quiet_queue: list[tuple[int, str]] = []
 
     # -- lifecycle ---------------------------------------------------------
     def run(self) -> None:
@@ -241,8 +242,6 @@ class Bot:
         while not self._stop.is_set():
             self._last_activity = time.monotonic()
             try:
-                if self.quiet and not quiet_now(self.quiet):
-                    self._flush_quiet_queue()
                 self.run_due_chats()
                 self._maybe_nudge()
             except Exception:  # noqa: BLE001
@@ -250,25 +249,12 @@ class Bot:
             self._stop.wait(60)
 
     def _deliver(self, chat_id: int, text: str) -> None:
-        """Alerts respect quiet hours; the queue is flushed when they end."""
-        if quiet_now(self.quiet):
-            self._quiet_queue.append((chat_id, text))
-            return
-        self._say(chat_id, text)
+        """Quiet hours only mute the sound: the alert arrives right away.
 
-    def _flush_quiet_queue(self) -> None:
-        """Send what arrived during the night, once, when the window ends."""
-        pending, self._quiet_queue = self._quiet_queue, []
-        if not pending:
-            return
-        by_chat: dict[int, list[str]] = {}
-        for chat_id, text in pending:
-            by_chat.setdefault(chat_id, []).append(text)
-        for chat_id, messages in by_chat.items():
-            header = f"🌙 <b>Avisos de esta noche</b> ({len(messages)})"
-            self._say(chat_id, header, html=True)
-            for text in messages:
-                self._say(chat_id, text)
+        The alternative — holding it until morning — costs the deal, and Telegram
+        already lets anyone mute this chat from their side.
+        """
+        self._say(chat_id, text, silent=quiet_now(self.quiet))
 
     def _get_me(self) -> dict[str, Any]:
         try:
@@ -1010,6 +996,7 @@ class Bot:
         *,
         keyboard: list[list[tuple[str, str]]] | None = None,
         html: bool = False,
+        silent: bool = False,
     ) -> None:
         markup = None
         if keyboard:
@@ -1020,7 +1007,7 @@ class Bot:
                 ]
             }
         try:
-            self.api.send_message(chat_id, text, reply_markup=markup, html=html)
+            self.api.send_message(chat_id, text, reply_markup=markup, html=html, silent=silent)
         except TelegramError as exc:
             log.warning("cannot message %s: %s", chat_id, exc)
 

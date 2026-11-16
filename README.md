@@ -255,7 +255,7 @@ Design notes that matter when you self-host it:
 - **Per-chat isolation.** Subscriptions live in `bot-data/bot.sqlite3`; fare history and alert dedupe live in `bot-data/chats/<chat_id>.sqlite3`. Two users watching the same route never share alert state, and no watch name leaks into another chat.
 - **Alerts in Spanish, CLI in English.** Rendering is localised (`lang="es"` for the bot); the CLI and webhooks stay English by default.
 - **Failures don't go silent.** An alert is only marked as announced when a channel accepted it, so a Telegram outage means a retry next cycle, not a lost fare.
-- **Quiet hours.** `QUIET_HOURS=23-8` parks alerts in memory and sends one summary when the window ends; a deal at 4 a.m. is not worth waking anyone.
+- **Quiet hours mute, they never hold.** `QUIET_HOURS=23-8` sends alerts with `disable_notification`, so a 4 a.m. fare is delivered instantly and silently — holding it until morning would cost the deal, and anyone who wants silence can mute the chat in Telegram.
 - **"Still looking".** A chat whose alerts have not fired in a week gets one message with the best price seen so far — silence reads as broken.
 - **Sharing.** `/list` → 🔗 creates `t.me/<bot>?start=w_<token>`; whoever opens it gets a copy of the watch in their own chat, with no access to yours.
 - **Health and watchdogs.** `flightwatch healthcheck` is the Docker `HEALTHCHECK`; if polling and the scheduler both go quiet for `WATCHDOG_STALE_SECONDS` (900 by default), the admin chat gets a message.

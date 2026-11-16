@@ -343,18 +343,17 @@ class BotTest(unittest.TestCase):
         self.assertEqual((end - start).days, 7)
         self.assertIsNone(self.bot._parse_dates("cuando sea"))
 
-    def test_quiet_hours_queue_then_flush(self) -> None:
-        self.bot.quiet = (0, 23)
+    def test_quiet_hours_mute_instead_of_delaying(self) -> None:
+        self.bot.quiet = (0, 23)  # quiet almost all day, i.e. definitely now
         self.bot._deliver(CHAT, "aviso de prueba")
-        self.assertEqual(len(self.bot._quiet_queue), 1)
-        self.assertNotIn("aviso de prueba", self.fake.last_text() or "")
+        # delivered immediately, no queue, no lost deal
+        self.assertIn("aviso de prueba", self.fake.last_text())
+        self.assertTrue(self.fake.messages[-1]["silent"])
 
         self.bot.quiet = None
-        self.bot._flush_quiet_queue()
-        self.assertEqual(self.bot._quiet_queue, [])
-        sent = self.fake.texts(CHAT)
-        self.assertTrue(any("Avisos de esta noche" in text for text in sent), sent)
-        self.assertTrue(any("aviso de prueba" in text for text in sent), sent)
+        self.bot._deliver(CHAT, "aviso de día")
+        self.assertIn("aviso de día", self.fake.last_text())
+        self.assertFalse(self.fake.messages[-1]["silent"])
 
     def test_quiet_window_parsing(self) -> None:
         from flightwatch.bot.app import parse_quiet_hours, quiet_now

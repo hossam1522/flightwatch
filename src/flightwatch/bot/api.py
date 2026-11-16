@@ -106,6 +106,7 @@ class TelegramAPI:
         reply_markup: dict[str, Any] | None = None,
         preview: bool = False,
         html: bool = False,
+        silent: bool = False,
     ) -> dict[str, Any]:
         if len(text) > MAX_TEXT:
             text = text[: MAX_TEXT - 1] + "…"
@@ -118,6 +119,10 @@ class TelegramAPI:
             params["parse_mode"] = "HTML"
         if reply_markup:
             params["reply_markup"] = reply_markup
+        if silent:
+            # Delivered now, shown now, just without a sound: quiet hours must
+            # never turn into "missed the deal".
+            params["disable_notification"] = "true"
         for attempt in (1, 2):
             try:
                 return self.call("sendMessage", params, http_timeout=20, attempts=2)

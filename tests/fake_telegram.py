@@ -93,6 +93,7 @@ class FakeTelegram:
                     "text": params["text"],
                     "keyboard": keyboard,
                     "html": params.get("parse_mode") == "HTML",
+                    "silent": params.get("disable_notification") == "true",
                 }
             )
             return {
