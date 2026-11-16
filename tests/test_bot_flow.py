@@ -103,6 +103,8 @@ class ConversationTest(unittest.TestCase):
         self.assertEqual(state.route(), "AGP → donde sea")
 
         state, _ = flow.apply_text(state, "abril", today=self.today)
+        state, _ = flow.apply_callback(state, "f:win:all")
+        state, _ = flow.apply_callback(state, "f:wd:any")
         state, _ = flow.apply_text(state, "sin límite", today=self.today)
         state, _ = flow.apply_callback(state, "f:trip:one")
         self.assertEqual(state.step, "confirm")
@@ -251,6 +253,50 @@ class ConversationTest(unittest.TestCase):
         self.assertIn("Granada", flow.prompt(state))
         state, _ = flow.apply_callback(state, "f:yes")
         self.assertEqual(state.destination, "GRX")  # Granada-Jaén
+
+    def test_last_week_of_the_month_is_one_answer(self) -> None:
+        state = draft()
+        for text in ("madrid", "roma"):
+            state, _ = flow.apply_text(state, text, today=self.today)
+        state, error = flow.apply_text(state, "última semana de diciembre", today=self.today)
+        self.assertIsNone(error)
+        self.assertEqual(state.day_from, date(2026, 12, 25))
+        self.assertEqual(state.day_to, date(2026, 12, 31))
+        self.assertEqual(state.step, "weekdays")
+
+    def test_first_and_last_week_buttons(self) -> None:
+        state = draft()
+        for text in ("madrid", "roma", "diciembre"):
+            state, _ = flow.apply_text(state, text, today=self.today)
+        self.assertEqual(state.step, "window")
+        state, _ = flow.apply_callback(state, "f:win:last")
+        self.assertEqual((state.day_from, state.day_to), (date(2026, 12, 25), date(2026, 12, 31)))
+        state, _ = flow.apply_callback(state, "f:wd:any")
+        self.assertEqual(state.step, "budget")
+
+    def test_a_custom_range_across_months(self) -> None:
+        state = draft()
+        for text in ("madrid", "roma", "diciembre"):
+            state, _ = flow.apply_text(state, text, today=self.today)
+        state, error = flow.apply_text(state, "28/12 a 2/1", today=self.today)
+        self.assertIsNone(error)
+        self.assertEqual(state.day_from, date(2026, 12, 28))
+        self.assertEqual(state.day_to, date(2027, 1, 2))
+
+    def test_departure_days_narrow_the_search(self) -> None:
+        state = draft()
+        for text in ("madrid", "roma", "diciembre"):
+            state, _ = flow.apply_text(state, text, today=self.today)
+        state, _ = flow.apply_callback(state, "f:win:last")
+        state, error = flow.apply_text(state, "lun-jue", today=self.today)
+        self.assertIsNone(error)
+        self.assertEqual(state.weekdays, (0, 1, 2, 3))
+        self.assertEqual(state.step, "budget")
+        state, _ = flow.apply_text(state, "60", today=self.today)
+        state, _ = flow.apply_callback(state, "f:trip:one")
+        watch = flow.to_watch(state, today=self.today)
+        self.assertEqual(watch.depart_weekdays, (0, 1, 2, 3))
+        self.assertIn("sale lun-jue", flow.summary(state))
 
     def test_an_exact_city_needs_no_confirmation(self) -> None:
         state, _ = flow.apply_text(draft(), "Madrid", today=self.today)

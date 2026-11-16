@@ -218,6 +218,6 @@ Códigos de salida: `0` todo bien, `1` error, `2` hay avisos (útil en scripts).
 - Los precios son **por persona**, tal y como los da el proveedor. Sin conversión de divisa ni equipaje.
 - No reserva: cada aviso lleva un enlace a Google Flights.
 - El endpoint de Ryanair es público pero no documentado; úsalo con cabeza (cada horas, no cada segundo) y para uso personal.
-- Tests: `python -m unittest discover -s tests -t . -v` (237 tests, sin red).
+- Tests: `python -m unittest discover -s tests -t . -v` (244 tests, sin red).
 
 Licencia MIT.

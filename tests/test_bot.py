@@ -125,7 +125,7 @@ class BotTest(unittest.TestCase):
         self.say("Roma")
         self.assertIn("mes", self.fake.last_text())
         self.say("marzo")
-        self.assertIn("Presupuesto", self.fake.last_text())
+        self.assertIn("Todo el mes", self.fake.last_text())
         self.say("45")
         self.assertIn("ida y vuelta", self.fake.last_text().lower())
         self.assertIn("f:trip:3-5", self.fake.buttons())
@@ -171,6 +171,33 @@ class BotTest(unittest.TestCase):
         watch = reopened.store.watches(CHAT)[0].watch
         self.assertEqual(watch.destination_country, "IT")
         self.assertIn("Italia", watch.route_label)
+
+    def test_edit_price(self) -> None:
+        self.seed_watch()
+        watch_id = self.bot.store.watches(CHAT)[0].watch_id
+        self.tap(f"w:edit:{watch_id}")
+        self.assertIn("¿Qué quieres cambiar?", self.fake.last_text())
+        self.tap(f"w:edp:{watch_id}")
+        self.say("60")
+        self.assertIn("Actualizada", self.fake.last_text())
+        self.assertEqual(self.bot.store.get(CHAT, watch_id).watch.max_price, Decimal("60"))
+
+    def test_edit_dates_to_the_last_week(self) -> None:
+        self.seed_watch()
+        watch_id = self.bot.store.watches(CHAT)[0].watch_id
+        self.tap(f"w:edf:{watch_id}")
+        self.say("última semana de diciembre")
+        updated = self.bot.store.get(CHAT, watch_id).watch
+        self.assertEqual(updated.date_from.month, 12)
+        self.assertEqual((updated.date_to - updated.date_from).days, 6)
+        self.assertIn("dic", updated.name)
+
+    def test_edit_departure_days(self) -> None:
+        self.seed_watch()
+        watch_id = self.bot.store.watches(CHAT)[0].watch_id
+        self.tap(f"w:edd:{watch_id}")
+        self.say("lun-jue")
+        self.assertEqual(self.bot.store.get(CHAT, watch_id).watch.depart_weekdays, (0, 1, 2, 3))
 
     def test_open_jaw_watch_through_the_chat(self) -> None:
         self.say("/new")

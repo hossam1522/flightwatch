@@ -296,6 +296,7 @@ def _to_spec(watch: Watch) -> dict[str, object]:
         "adults": watch.adults,
         "return_from": watch.return_from,
         "destination_country": watch.destination_country,
+        "depart_weekdays": list(watch.depart_weekdays) if watch.depart_weekdays else None,
     }
 
 
@@ -321,4 +322,5 @@ def _from_spec(spec: str) -> Watch:
         adults=int(data.get("adults", 1)),
         return_from=data.get("return_from") or None,
         destination_country=data.get("destination_country") or None,
+        depart_weekdays=tuple(data["depart_weekdays"]) if data.get("depart_weekdays") else None,
     )

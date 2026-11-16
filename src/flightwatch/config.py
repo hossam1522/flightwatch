@@ -18,6 +18,7 @@ from typing import Any
 
 from .countries import COUNTRIES, MAX_COUNTRY_ORIGINS, airports_of
 from .models import Watch
+from .weekdays import parse_weekdays
 
 DEFAULT_CONFIG_NAME = "config.toml"
 DEFAULT_STATE_PATH = ".state/flightwatch.sqlite3"
@@ -45,6 +46,7 @@ WATCH_KEYS = frozenset(
         "max_price",
         "trip_days",
         "return_from",
+        "depart_weekdays",
     }
 ) | frozenset(DEFAULTS)
 
@@ -208,7 +210,15 @@ def _build_watch(entry: Any, defaults: dict[str, Any], index: int) -> Watch:
         market=str(entry.get("market", defaults["market"])),
         adults=_as_int(entry.get("adults", defaults["adults"]), f"{name}: `adults`"),
         return_from=return_from,
+        depart_weekdays=_weekdays(entry.get("depart_weekdays"), f"{name}: `depart_weekdays`"),
     )
+
+
+def _weekdays(value: Any, field: str) -> tuple[int, ...] | None:
+    try:
+        return parse_weekdays(value)
+    except ValueError as exc:
+        raise ConfigError(f"{field}: {exc}") from exc
 
 
 def _origin_list(value: Any, field: str) -> tuple[str, ...]:

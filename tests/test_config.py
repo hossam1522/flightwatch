@@ -149,6 +149,30 @@ class ExampleFileTest(unittest.TestCase):
         self.assertIn("config.example.toml", str(ctx.exception))
 
 
+class WeekdayTest(unittest.TestCase):
+    def test_weekdays_are_parsed_and_enforced(self) -> None:
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.toml"
+            path.write_text(
+                """
+                [[watch]]
+                name = "Fin de semana"
+                from = "MAD"
+                to = "BUD"
+                date_from = 2027-03-01
+                date_to = 2027-03-31
+                depart_weekdays = "lun-jue"
+                """
+            )
+            watch = load_config(path).watches[0]
+        self.assertEqual(watch.depart_weekdays, (0, 1, 2, 3))
+        self.assertIn("sale lun-jue", watch.route_label)
+        monday = make_fare(departure=date(2027, 3, 1), destination="BUD")
+        friday = make_fare(departure=date(2027, 3, 5), destination="BUD")
+        self.assertTrue(watch.allows(monday))
+        self.assertFalse(watch.allows(friday))
+
+
 class CountryScopeTest(unittest.TestCase):
     def write(self, body: str) -> Watch:
         with TemporaryDirectory() as tmp:

@@ -105,6 +105,16 @@ trip_days = [3, 6]
 max_price = 90
 
 [[watch]]
+# Only leave Thursday to Sunday, last week of December
+[[watch]]
+name = "Praga en Nochevieja"
+from = "MAD"
+to = "PRG"
+date_from = 2026-12-25
+date_to = 2026-12-31
+depart_weekdays = "jue-dom"
+max_price = 90
+
 # A whole country: any Italian airport
 [[watch]]
 name = "Italia en marzo"
@@ -141,6 +151,7 @@ max_price = 25
 | `round_trip` | bool | `false` | Require a return leg |
 | `trip_days` | int or `[min, max]` | none | Nights away; required with `round_trip` |
 | `return_from` | IATA | none | Open-jaw: fly back from another airport (needs `round_trip` + `trip_days`) |
+| `depart_weekdays` | `"lun-jue"`, `"finde"`, list | any | Only fly out on those days; the return follows `trip_days` |
 | `providers` | list | `["ryanair"]` | Fare sources to query |
 | `cooldown_hours` | number | `12` | Quiet period between repeat alerts |
 | `drop_percent` | number | `15` | Minimum fall (vs last alert) to re-notify |
@@ -218,6 +229,8 @@ What a user sees:
   ¿Es Málaga (Costa del Sol) (AGP)?      → [Sí, es esa] [No, busco otra]   ← only when it had to guess
   ¿A dónde vamos?  Salida: Madrid ✅     → Roma   (or Italia, or «Donde sea»)
   ¿Para qué mes?                         → marzo  (or pick from buttons)
+  ¿Todo el mes o unos días?              → [Todo el mes] [Primera semana] [Última semana] [Otras fechas]
+  ¿Algún día de salida preferido?        → [Cualquier día] [Lun–Jue] [Vie–Lun] [Fin de semana]
   ¿Presupuesto máximo por persona?       → 45
   ¿Ida y vuelta o solo ida?              → [Solo ida] [3-5 noches] [6-8 noches]
   ✅ Alerta guardada — MAD → FCO · mar 2027
@@ -226,7 +239,7 @@ What a user sees:
 | Command | What it does |
 |---|---|
 | `/new` | Create a watch step by step: city, country or half a word — ambiguous input comes back as buttons |
-| `/list` | See your watches, pause/resume/search/delete each one |
+| `/list` | See your watches; pause, search, delete or **edit** each one (price, dates, departure days) |
 | `/check` | Run every active watch right now |
 | `/status` | Interval, active alerts, which providers are ready, last check, best price seen |
 | `/borrar` | Delete your alerts, price history and registration |
@@ -342,7 +355,7 @@ src/flightwatch/
   publisher.py      daily channel digest: collect, dedupe, render, post
   providers/        ryanair.py, travelpayouts.py, amadeus.py, base.py
   bot/              Telegram bot: api.py, flow.py, storage.py, airports.py, app.py
-tests/              237 tests, fixtures captured from the real API, fake Telegram server
+tests/              244 tests, fixtures captured from the real API, fake Telegram server
 docs/ARCHITECTURE.md
 ```
 
@@ -359,7 +372,7 @@ Most of that 29 MB is the CPython interpreter itself. Requests are sequential on
 ## Development
 
 ```bash
-python -m unittest discover -s tests -t . -v   # 237 tests, no dependencies
+python -m unittest discover -s tests -t . -v   # 244 tests, no dependencies
 ruff check .                                   # lint
 ruff format --check .
 ```

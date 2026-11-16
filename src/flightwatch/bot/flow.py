@@ -22,6 +22,7 @@ from ..countries import (
     search_countries,
 )
 from ..models import Watch
+from ..weekdays import format_weekdays, parse_weekdays
 from .airports import (
     alias_is_guess,
     format_airport,
@@ -115,6 +116,10 @@ class Draft:
     # "confirm": we guessed a place (typo, unchecked code) and want a yes/no.
     pending_code: str | None = None
     pending_label: str | None = None
+    # A month is the default window; a week or a date range narrows it.
+    day_from: date | None = None
+    day_to: date | None = None
+    weekdays: tuple[int, ...] | None = None
 
     @property
     def anywhere(self) -> bool:
@@ -149,6 +154,18 @@ def prompt(draft: Draft) -> str:
             f"Destino: <b>{where}</b> ✅\n\n"
             "¿Para qué mes?\n"
             "Escríbelo (<b>2027-03</b>, <b>marzo</b>, <b>próximo mes</b>) o elige uno:"
+        )
+    if draft.step == "window":
+        return (
+            "¿Todo el mes o unos días?\n"
+            "Puedes pulsar una opción o escribir el rango (<b>23-30</b>, "
+            "<b>23/12 a 2/1</b>, <b>última semana</b>)."
+        )
+    if draft.step == "weekdays":
+        return (
+            "¿Algún día de salida preferido?\n"
+            "Sirve para cosas tipo <b>lunes a jueves</b> o <b>viernes a martes</b>: "
+            "filtro el día en que sales y la vuelta la calculo con las noches."
         )
     if draft.step == "confirm_place":
         return (
@@ -186,12 +203,36 @@ def keyboard(draft: Draft, *, today: date | None = None) -> list[list[tuple[str,
             year, month = _shift_month(today.year, today.month, offset)
             rows.append([(f"{MONTHS[month - 1]} {year}", f"f:month:{year:04d}-{month:02d}")])
         return rows
+    if draft.step == "window":
+        return [
+            [("🗓 Todo el mes", "f:win:all")],
+            [("⏪ Primera semana", "f:win:first"), ("⏩ Última semana", "f:win:last")],
+            [("📝 Otras fechas", "f:win:custom")],
+        ]
+    if draft.step == "weekdays":
+        return [
+            [("Cualquier día", "f:wd:any")],
+            [("Lun–Jue", "f:wd:0-3"), ("Vie–Lun", "f:wd:4-0")],
+            [("Fin de semana", "f:wd:weekend")],
+        ]
     if draft.step == "trip":
         return [
             [("Solo ida", "f:trip:one")],
             [("3-5 noches", "f:trip:3-5")],
             [("6-8 noches", "f:trip:6-8")],
         ]
+    if draft.step == "window":
+        return (
+            "¿Todo el mes o unos días?\n"
+            "Puedes pulsar una opción o escribir el rango (<b>23-30</b>, "
+            "<b>23/12 a 2/1</b>, <b>última semana</b>)."
+        )
+    if draft.step == "weekdays":
+        return (
+            "¿Algún día de salida preferido?\n"
+            "Sirve para cosas tipo <b>lunes a jueves</b> o <b>viernes a martes</b>: "
+            "filtro el día en que sales y la vuelta la calculo con las noches."
+        )
     if draft.step == "confirm_place":
         return [[("✅ Sí, es esa", "f:yes")], [("🔍 No, busco otra", "f:no")]]
 
@@ -294,6 +335,8 @@ def apply_text(draft: Draft, text: str, *, today: date | None = None) -> tuple[D
     if draft.step == "month":
         month = parse_month(raw, today)
         if month is None:
+            month = parse_month(_strip_window_words(raw), today)
+        if month is None:
             return (
                 draft,
                 "No entiendo ese mes. Escríbelo como <b>2027-03</b>, <b>marzo</b> "
@@ -301,7 +344,53 @@ def apply_text(draft: Draft, text: str, *, today: date | None = None) -> tuple[D
             )
         if _month_passed(month, today):
             return draft, "Ese mes ya pasó. Dime uno de este mes en adelante."
-        draft.month, draft.step = month, "budget"
+        draft.month = month
+        draft.day_from, draft.day_to = None, None
+        shortcut = _window_shortcut(raw, month)
+        if shortcut:
+            draft.day_from, draft.day_to = shortcut
+            draft.step = "weekdays"
+        else:
+            draft.step = "window"
+        return draft, None
+
+    if draft.step == "window":
+        # Typing a number here means "todo el mes, y mi presupuesto es este":
+        # nobody should have to answer a question they did not ask for.
+        amount, price_error = parse_price(raw)
+        if amount is not None and price_error is None:
+            draft.day_from, draft.day_to = _month_bounds(draft.month or "")
+            draft.max_price, draft.step = amount, "trip"
+            return draft, None
+        if _fold(raw) in ANYWHERE_WORDS or _fold(raw) in {"todo el mes", "todo", "mes completo"}:
+            draft.day_from, draft.day_to = _month_bounds(draft.month or "")
+            draft.step = "weekdays"
+            return draft, None
+        shortcut = _window_shortcut(raw, draft.month or "")
+        if shortcut:
+            draft.day_from, draft.day_to = shortcut
+            draft.step = "weekdays"
+            return draft, None
+        window = parse_date_range(raw, draft.month or "")
+        if window is None:
+            return draft, "No entiendo ese rango. Prueba <b>23-30</b> o <b>23/12 a 2/1</b>."
+        draft.day_from, draft.day_to = window
+        draft.step = "weekdays"
+        return draft, None
+
+    if draft.step == "weekdays":
+        try:
+            days = parse_weekdays(raw)
+        except ValueError:
+            days = None
+            if _fold(raw) not in {"cualquiera", "cualquier dia", "todos", "ninguno", "no"}:
+                return (
+                    draft,
+                    "No entiendo esos días. Prueba <b>lun-jue</b>, <b>finde</b>"
+                    " o <b>cualquier día</b>.",
+                )
+        draft.weekdays = days
+        draft.step = "budget"
         return draft, None
 
     if draft.step == "budget":
@@ -375,6 +464,26 @@ def apply_callback(draft: Draft, data: str) -> tuple[Draft, str | None]:
                 _set_destination(draft, code, format_airport(code))
         return draft, None
 
+    if data.startswith("win:") and draft.step == "window":
+        option = data.split(":", 1)[1]
+        if option == "custom":
+            return draft, "Escribe el rango: <b>23-30</b>, <b>23/12 a 2/1</b>…"
+        window = _window_bounds(draft.month or "", option)
+        draft.day_from, draft.day_to = window
+        draft.step = "weekdays"
+        return draft, None
+
+    if data.startswith("wd:") and draft.step == "weekdays":
+        option = data.split(":", 1)[1]
+        if option == "any":
+            draft.weekdays = None
+        elif option == "weekend":
+            draft.weekdays = (5, 6)
+        else:
+            draft.weekdays = parse_weekdays(option)
+        draft.step = "budget"
+        return draft, None
+
     if data in {"yes", "no"} and draft.step == "confirm_place":
         target = draft.choose_target or "origin"
         code, label = draft.pending_code, draft.pending_label
@@ -427,14 +536,19 @@ def to_watch(
     first = date(year, month, 1)
     last = date(year, month, calendar.monthrange(year, month)[1])
     start = max(first, today)
+    end = last
+    if draft.day_from and draft.day_to:
+        start = max(draft.day_from, today)
+        end = draft.day_to
     destination = (draft.destination,) if draft.destination else ()
     return Watch(
         name=f"{draft.route()} · {month_label(draft.month)}",
         origins=draft.origin_codes or (draft.origin,),
         destinations=destination,
         destination_country=draft.destination_country,
+        depart_weekdays=draft.weekdays,
         date_from=start,
-        date_to=last,
+        date_to=end,
         max_price=draft.max_price,
         currency="EUR",
         round_trip=draft.round_trip,
@@ -455,7 +569,17 @@ def summary(draft: Draft) -> str:
     if draft.destination_label:
         lines.append(f"🛬 {draft.destination_label}")
     if draft.month:
-        lines.append(f"🗓 {month_label(draft.month)} (todo el mes)")
+        if draft.day_from and draft.day_to:
+            span = f"{draft.day_from.day} {MONTHS[draft.day_from.month - 1]}"
+            if draft.day_from.month != draft.day_to.month:
+                span += f" – {draft.day_to.day} {MONTHS[draft.day_to.month - 1]}"
+            elif draft.day_from.day != draft.day_to.day:
+                span += f" – {draft.day_to.day}"
+            lines.append(f"🗓 {month_label(draft.month)}, del {span}")
+        else:
+            lines.append(f"🗓 {month_label(draft.month)} (todo el mes)")
+    if draft.weekdays:
+        lines.append(f"📅 sale {format_weekdays(draft.weekdays)}")
     if draft.max_price is not None:
         lines.append(f"💸 máximo {fmt_price(draft.max_price)} por persona")
     else:
@@ -603,6 +727,100 @@ def _resolve(text: str) -> tuple[str | None, str | None]:
     if result is None:
         return None, None
     return result
+
+
+def _month_bounds(month: str) -> tuple[date, date]:
+    year, number = (int(part) for part in month.split("-"))
+    return date(year, number, 1), date(year, number, calendar.monthrange(year, number)[1])
+
+
+def _window_bounds(month: str, option: str) -> tuple[date, date]:
+    """``first``, ``last`` (7 days) or ``all``."""
+    first, last = _month_bounds(month)
+    if option == "first":
+        return first, date(first.year, first.month, min(7, last.day))
+    if option == "last":
+        return date(last.year, last.month, max(1, last.day - 6)), last
+    return first, last
+
+
+def _strip_window_words(text: str) -> str:
+    """ "última semana de diciembre" → "diciembre" so the month parser still works."""
+    value = _fold(text)
+    for phrase in (
+        "la ultima semana de",
+        "la primera semana de",
+        "ultima semana de",
+        "primera semana de",
+        "la ultima semana del",
+        "primera semana del",
+        "ultima semana",
+        "primera semana",
+    ):
+        value = value.replace(phrase, "")
+    return value.strip()
+
+
+def _window_shortcut(text: str, month: str) -> tuple[date, date] | None:
+    value = _fold(text)
+    if "ultima semana" in value or "finales del mes" in value:
+        return _window_bounds(month, "last")
+    if "primera semana" in value or "principios del mes" in value:
+        return _window_bounds(month, "first")
+    return None
+
+
+def parse_date_range(text: str, month: str) -> tuple[date, date] | None:
+    """``23-30``, ``del 23 al 30``, ``23/12 a 2/1``, ``23 dic - 2 ene``."""
+    value = _fold(text)
+    year, month_number = (int(part) for part in month.split("-"))
+
+    def ordered(start: date | None, end: date | None) -> tuple[date, date] | None:
+        if start and end and end < start:
+            try:
+                end = end.replace(year=end.year + 1)
+            except ValueError:
+                return None
+        return (start, end) if start and end and start <= end else None
+
+    def build(day: int, month_value: int, base_year: int) -> date | None:
+        for candidate_year in (base_year, base_year + 1):
+            try:
+                return date(candidate_year, month_value, day)
+            except ValueError:
+                continue
+        return None
+
+    match = re.search(
+        r"(\d{1,2})\s*[/-]\s*(\d{1,2})\s*(?:a|al|hasta|-|–)\s*(\d{1,2})\s*[/-]\s*(\d{1,2})",
+        value,
+    )
+    if match:
+        day_a, month_a, day_b, month_b = (int(part) for part in match.groups())
+        start = build(day_a, month_a, year)
+        end = build(day_b, month_b, year)
+        return ordered(start, end)
+
+    match = re.search(
+        r"(\d{1,2})\s*(?:de\s*)?([a-z]+)\s*(?:a|al|hasta|-|–)\s*(\d{1,2})\s*(?:de\s*)?([a-z]+)",
+        value,
+    )
+    if match:
+        day_a, name_a, day_b, name_b = match.groups()
+        month_a = _month_from_name(name_a)
+        month_b = _month_from_name(name_b)
+        if month_a and month_b:
+            start = build(int(day_a), month_a, year)
+            end = build(int(day_b), month_b, year)
+            return ordered(start, end)
+
+    match = re.search(r"(\d{1,2})\s*(?:a|al|hasta|-|–)\s*(\d{1,2})", value)
+    if match:
+        day_a, day_b = int(match.group(1)), int(match.group(2))
+        start = build(day_a, month_number, year)
+        end = build(day_b, month_number, year)
+        return ordered(start, end)
+    return None
 
 
 def _month_from_name(name: str) -> int | None:

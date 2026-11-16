@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -23,6 +24,7 @@ from ..models import Watch
 from ..notify import Transport
 from ..providers import PROVIDERS
 from ..store import Store
+from ..weekdays import parse_weekdays
 from . import flow
 from .api import DEFAULT_BASE, TelegramAPI, TelegramError
 from .storage import DEFAULT_INTERVAL_MINUTES, BotStore
@@ -92,6 +94,8 @@ class Bot:
         self.interval = max(30, int(interval_minutes))
         self.env = dict(env if env is not None else os.environ)
         self.drafts: dict[int, flow.Draft] = {}
+        # chat_id → (watch_id, "price" | "dates" | "days"), one question per edit
+        self.edits: dict[int, tuple[str, str]] = {}
         self._stop = threading.Event()
         self._scheduler_thread: threading.Thread | None = None
 
@@ -232,6 +236,9 @@ class Bot:
                 # Deep link: t.me/AlaBajaBot?start=tiktok → referral source.
                 self.store.touch_user(chat_id, source=argument.split()[0])
             self._command(chat_id, command.split("@")[0].lower(), argument)
+            return
+        if chat_id in self.edits:
+            self._apply_edit(chat_id, text)
             return
         draft = self.drafts.get(chat_id)
         if draft is None:
@@ -388,16 +395,131 @@ class Bot:
                         ),
                         ("🔍 Buscar ya", f"w:check:{stored.watch_id}"),
                         ("🗑 Borrar", f"w:del:{stored.watch_id}"),
-                    ]
+                    ],
+                    [("✏️ Editar", f"w:edit:{stored.watch_id}")],
                 ],
                 html=True,
             )
+
+    # -- edits -------------------------------------------------------------
+    def _apply_edit(self, chat_id: int, text: str) -> None:
+        """One question, one answer: change one field of an existing watch."""
+        watch_id, field = self.edits.pop(chat_id)
+        stored = self.store.get(chat_id, watch_id)
+        if stored is None:
+            self._say(chat_id, "Esa alerta ya no existe.")
+            return
+        watch = stored.watch
+        updated: Watch
+        if field == "price":
+            amount, error = flow.parse_price(text)
+            if error:
+                self.edits[chat_id] = (watch_id, field)
+                self._say(chat_id, error, html=True)
+                return
+            updated = replace(watch, max_price=amount)
+            detail = f"precio máximo {flow.fmt_price(amount) if amount else 'sin límite'}"
+        elif field == "dates":
+            window = self._parse_dates(text)
+            if window is None:
+                self.edits[chat_id] = (watch_id, field)
+                self._say(
+                    chat_id,
+                    "No entiendo esas fechas. Prueba <b>diciembre</b>, "
+                    "<b>última semana de diciembre</b> o <b>23/12 a 2/1</b>.",
+                    html=True,
+                )
+                return
+            start, end = window
+            month = flow.month_label(f"{start.year:04d}-{start.month:02d}")
+            updated = replace(
+                watch,
+                date_from=start,
+                date_to=end,
+                name=f"{watch.route_label} · {month}",
+            )
+            detail = f"del {start:%d/%m/%Y} al {end:%d/%m/%Y}"
+        else:
+            try:
+                days = parse_weekdays(text)
+            except ValueError:
+                self.edits[chat_id] = (watch_id, field)
+                self._say(
+                    chat_id,
+                    "No entiendo esos días. Prueba <b>lun-jue</b>, <b>finde</b> "
+                    "o <b>cualquier día</b>.",
+                    html=True,
+                )
+                return
+            updated = replace(watch, depart_weekdays=days)
+            detail = f"salidas {flow.format_weekdays(days)}" if days else "cualquier día"
+
+        self.store.update_watch(chat_id, watch_id, updated)
+        self._say(
+            chat_id,
+            f"✅ Actualizada: <b>{updated.name}</b>\n{detail}",
+            keyboard=[[("📋 Mis alertas", "nav:list")]],
+            html=True,
+        )
+
+    def _parse_dates(self, text: str) -> tuple[date, date] | None:
+        today = date.today()
+        month = flow.parse_month(text, today) or flow.parse_month(
+            flow._strip_window_words(text), today
+        )
+        if month:
+            shortcut = flow._window_shortcut(text, month)
+            return shortcut or flow._month_bounds(month)
+        return flow.parse_date_range(text, f"{today.year:04d}-{today.month:02d}")
 
     def _watch_action(self, chat_id: int, data: str) -> None:
         _, action, watch_id = data.split(":", 2)
         stored = self.store.get(chat_id, watch_id)
         if stored is None:
             self._say(chat_id, "Esa alerta ya no existe.")
+            return
+
+        if action == "edit":
+            self._say(
+                chat_id,
+                f"<b>{stored.watch.name}</b>\n¿Qué quieres cambiar?",
+                keyboard=[
+                    [("💸 Precio", f"w:edp:{watch_id}"), ("🗓 Fechas", f"w:edf:{watch_id}")],
+                    [("📅 Días de salida", f"w:edd:{watch_id}")],
+                    [("↩️ Volver", "nav:list")],
+                ],
+                html=True,
+            )
+            return
+
+        if action == "edp":
+            self.edits[chat_id] = (watch_id, "price")
+            self._say(
+                chat_id,
+                f"Precio máximo por persona para <b>{stored.watch.name}</b>\n"
+                "Escríbelo (<b>60</b>) o <b>sin límite</b>.",
+                html=True,
+            )
+            return
+
+        if action == "edf":
+            self.edits[chat_id] = (watch_id, "dates")
+            self._say(
+                chat_id,
+                "¿Nuevas fechas?\n"
+                "<b>diciembre</b> · <b>última semana de diciembre</b> · <b>23/12 a 2/1</b>",
+                html=True,
+            )
+            return
+
+        if action == "edd":
+            self.edits[chat_id] = (watch_id, "days")
+            self._say(
+                chat_id,
+                "¿Qué días sales? <b>lun-jue</b>, <b>finde</b>, <b>vie-lun</b> "
+                "o <b>cualquier día</b>.",
+                html=True,
+            )
             return
 
         if action == "pause":

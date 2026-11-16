@@ -186,6 +186,20 @@ country's main airports (`MAX_COUNTRY_ORIGINS = 6`).
 
 Airports missing from the curated table simply never match a country filter.
 
+## Windows and weekdays
+
+A month is just the default window. `day_from`/`day_to` narrow it ("última semana de diciembre",
+`23/12 a 2/1`), and `depart_weekdays` filters the *departure* weekday while `trip_days` keeps deciding
+the return, which is what "lunes a jueves" or "viernes a martes" actually means. Typing a number at the
+window question is read as "todo el mes + este presupuesto", so nobody answers a question they were not
+asked.
+
+## Editing a watch
+
+`/list` → ✏️ asks one question (price, dates or departure days) and rebuilds the watch with
+`dataclasses.replace`, keeping the id, the price history and the pause state. The wizard is untouched:
+edits are a small state machine in the app, not a second configuration path.
+
 ## Typing instead of guessing
 
 `resolve_airport(prefix=False)` is exact on purpose: guessing "lond" → LHR silently hides Gatwick
@@ -267,7 +281,7 @@ Splitting per chat means the watch name rendered in an alert is the human name (
 
 ## Testing strategy
 
-237 tests, no network, no fixtures that drift:
+244 tests, no network, no fixtures that drift:
 
 | Layer | How it is tested |
 |---|---|

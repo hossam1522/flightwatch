@@ -122,6 +122,7 @@ class Watch:
     adults: int = 1
     return_from: str | None = None  # open-jaw: fly back from another airport
     destination_country: str | None = None  # "anywhere in Italy"
+    depart_weekdays: tuple[int, ...] | None = None  # 0=Monday; "only fly out Mon-Thu"
 
     @property
     def anywhere(self) -> bool:
@@ -139,6 +140,10 @@ class Watch:
         label = f"{origins} → {destinations}"
         if self.return_from:
             label += f" (vuelta desde {self.return_from})"
+        if self.depart_weekdays:
+            from .weekdays import format_weekdays
+
+            label += f" · sale {format_weekdays(self.depart_weekdays)}"
         return label
 
     def allows(self, fare: Fare) -> bool:
@@ -150,6 +155,8 @@ class Watch:
         if self.destination_country and country_of(fare.destination) != self.destination_country:
             return False
         if not (self.date_from <= fare.departure <= self.date_to):
+            return False
+        if self.depart_weekdays and fare.departure.weekday() not in self.depart_weekdays:
             return False
         if fare.currency.upper() != self.currency.upper():
             return False
