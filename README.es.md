@@ -60,8 +60,8 @@ max_price = 25
 | Clave | Tipo | Por defecto | Para qué |
 |---|---|---|---|
 | `name` | texto | `watch-<n>` | Nombre en avisos e historial |
-| `from` | IATA o lista | **obligatorio** | Aeropuerto(s) de salida |
-| `to` | IATA, lista, `"ANY"` u omitido | cualquiera | Destino(s) |
+| `from` | IATA, lista o país | **obligatorio** | Aeropuerto(s) de salida; un país (`ES`) se expande a sus 6 principales |
+| `to` | IATA, lista, país o `"ANY"` | cualquiera | Destino(s); un país (`IT`) = cualquier aeropuerto de Italia |
 | `date_from` / `date_to` | `AAAA-MM-DD` | **obligatorio** | Ventana de ida |
 | `max_price` | número | ninguno | Presupuesto por persona |
 | `round_trip` | bool | `false` | Exige vuelta |
@@ -218,6 +218,6 @@ Códigos de salida: `0` todo bien, `1` error, `2` hay avisos (útil en scripts).
 - Los precios son **por persona**, tal y como los da el proveedor. Sin conversión de divisa ni equipaje.
 - No reserva: cada aviso lleva un enlace a Google Flights.
 - El endpoint de Ryanair es público pero no documentado; úsalo con cabeza (cada horas, no cada segundo) y para uso personal.
-- Tests: `python -m unittest discover -s tests -t . -v` (219 tests, sin red).
+- Tests: `python -m unittest discover -s tests -t . -v` (225 tests, sin red).
 
 Licencia MIT.

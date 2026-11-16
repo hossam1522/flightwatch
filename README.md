@@ -105,6 +105,25 @@ trip_days = [3, 6]
 max_price = 90
 
 [[watch]]
+# A whole country: any Italian airport
+[[watch]]
+name = "Italia en marzo"
+from = "MAD"
+to = "IT"
+date_from = 2027-03-01
+date_to = 2027-03-31
+max_price = 60
+
+# Anywhere in Spain to Rome
+[[watch]]
+name = "Roma desde España"
+from = "ES"
+to = "FCO"
+date_from = 2027-03-01
+date_to = 2027-03-31
+max_price = 70
+
+[[watch]]
 name = "Surprise me from Madrid"   # no `to` = anywhere the provider flies
 from = "MAD"
 date_from = 2027-03-01
@@ -115,8 +134,8 @@ max_price = 25
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `name` | string | `watch-<n>` | Label used in alerts and history |
-| `from` | IATA or list | **required** | Departure airport(s) |
-| `to` | IATA, list, `"ANY"` or omitted | anywhere | Destination(s) |
+| `from` | IATA, list or country | **required** | Departure airport(s); a country (`ES`) expands to its 6 main airports |
+| `to` | IATA, list, country, `"ANY"` or omitted | anywhere | Destination(s); a country (`IT`) = any Italian airport |
 | `date_from` / `date_to` | `YYYY-MM-DD` | **required** | Outbound departure window |
 | `max_price` | number | none | Per-traveller budget; omit for "any price" |
 | `round_trip` | bool | `false` | Require a return leg |
@@ -322,7 +341,7 @@ src/flightwatch/
   publisher.py      daily channel digest: collect, dedupe, render, post
   providers/        ryanair.py, travelpayouts.py, amadeus.py, base.py
   bot/              Telegram bot: api.py, flow.py, storage.py, airports.py, app.py
-tests/              219 tests, fixtures captured from the real API, fake Telegram server
+tests/              225 tests, fixtures captured from the real API, fake Telegram server
 docs/ARCHITECTURE.md
 ```
 
@@ -339,7 +358,7 @@ Most of that 29 MB is the CPython interpreter itself. Requests are sequential on
 ## Development
 
 ```bash
-python -m unittest discover -s tests -t . -v   # 219 tests, no dependencies
+python -m unittest discover -s tests -t . -v   # 225 tests, no dependencies
 ruff check .                                   # lint
 ruff format --check .
 ```

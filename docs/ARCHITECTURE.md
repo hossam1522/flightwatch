@@ -176,6 +176,23 @@ Three rules the provider enforces:
 
 Rate limit is 300 requests/minute per token (`X-Rate-Limit`, `X-Rate-Limit-Reset: 60`); a run with a handful of watches uses one to six.
 
+## Countries as scopes
+
+`to = "IT"` is not expanded into twelve airports: the watch keeps `destinations = ()` plus
+`destination_country = "IT"`, providers run their normal "anywhere" search, and `Watch.allows()`
+drops fares whose arrival airport is not in `countries.AIRPORT_COUNTRY`. One request instead of
+twelve. `from = "ES"` is the opposite case — a search has to start somewhere, so it expands to the
+country's main airports (`MAX_COUNTRY_ORIGINS = 6`).
+
+Airports missing from the curated table simply never match a country filter.
+
+## Classic corridors
+
+`corridors.py` holds the overland hops people actually do (Praga–Viena–Budapest, Roma–Florencia–
+Venecia, Lisboa–Oporto, Ámsterdam–Bruselas–París…). When a round trip has a fixed destination, the
+bot offers the cities that come after it in the corridor as return airports, which turns "open-jaw"
+from a config trick into a suggestion. The list is data, not logic: adding a corridor needs no code.
+
 ## Open-jaw trips
 
 `return_from` turns a round trip into "out to A, back from B" (Madrid→Rome, Milan→Madrid).
@@ -239,7 +256,7 @@ Splitting per chat means the watch name rendered in an alert is the human name (
 
 ## Testing strategy
 
-219 tests, no network, no fixtures that drift:
+225 tests, no network, no fixtures that drift:
 
 | Layer | How it is tested |
 |---|---|
