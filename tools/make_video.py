@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -11,10 +12,11 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 W, H, FPS, DUR = 1080, 1920, 30, 12.0
-FONT = "/tmp/fonts/MontserratVar.ttf"
+FONT = os.environ.get("CLIP_FONT", "/home/hermes/tools/media/MontserratVar.ttf")
+FFMPEG = os.environ.get("CLIP_FFMPEG", "/home/hermes/tools/media/ffmpeg/ffmpeg")
 BG_TOP, BG_BOTTOM = (11, 18, 32), (16, 28, 48)
 MINT, WHITE, MUTED = (52, 211, 153), (248, 250, 252), (148, 163, 184)
-OUT = Path("/tmp/vid")
+OUT = Path(os.environ.get("CLIP_OUT", "/tmp/vid"))
 
 TOTAL = int(FPS * DUR)
 
@@ -173,7 +175,7 @@ def render(deal: Deal) -> Path:
     out = OUT / f"alabaja-{deal.slug}.mp4"
     subprocess.run(
         [
-            "/tmp/ff/ffmpeg", "-y", "-loglevel", "error",
+            FFMPEG, "-y", "-loglevel", "error",
             "-framerate", str(FPS), "-i", str(frames / "%04d.png"),
             "-c:v", "libx264", "-preset", "medium", "-crf", "20",
             "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out),

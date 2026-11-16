@@ -16,10 +16,10 @@ Rabat 14,99 € solo ida desde Madrid ✈️ #vuelosbaratos #chollosdevuelos
 ## Primer comentario (opcional, aquí no hay límite)
 #marrakech #marruecos #madrid #viajar #ofertasdevuelo #viajes #chollosdeviaje
 
-## Calendario
-- Lunes 09:00 · ida y vuelta
-- Miércoles 19:00 · solo ida barata (<20 €)
-- Viernes 18:00 · ida y vuelta fin de semana
-- Domingo 20:00 · recopilatorio de 3
+## Calendario (hora peninsular)
+- Generación del clip: 18:55 · publicación 19:30 (martes a viernes)
+- Sábado 11:00 · el chollo del finde
+- Domingo 11:00 · recopilatorio de 3 clips
+- Lunes descanso: es el día con menos tráfico de planificación
 
 Nunca un lote semanal pregenerado: el clip se genera la misma mañana.
