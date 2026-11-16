@@ -63,6 +63,6 @@ max_alerts = 5
 # ("lun-jue", "finde", "vie-lun", ["lun", "jue"]). La vuelta la decide trip_days.
 
 # --- Entorno del bot --------------------------------------------------------
-# QUIET_HOURS=23-8          # no avisar de noche; resumen al terminar
+# QUIET_HOURS=23-8          # de noche los avisos llegan sin sonido (nunca se retrasan)
 # CACHE_TTL_SECONDS=900     # caché compartida de proveedores (0 la desactiva)
 # WATCHDOG_STALE_SECONDS=900 # avisar al admin si el bot se queda mudo

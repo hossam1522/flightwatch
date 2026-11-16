@@ -194,6 +194,12 @@ the return, which is what "lunes a jueves" or "viernes a martes" actually means.
 window question is read as "todo el mes + este presupuesto", so nobody answers a question they were not
 asked.
 
+## Quiet hours mute, they do not queue
+
+`QUIET_HOURS=23-8` passes `disable_notification` to Telegram: the message is delivered and visible
+immediately, just without a sound. Holding alerts until morning was the first implementation and it
+was wrong — cheap fares are perishable, and muting a chat is the user's decision, not the bot's.
+
 ## The calendar
 
 Telegram has no date picker, so `calendar` step draws one: a seven-column grid of buttons for the
