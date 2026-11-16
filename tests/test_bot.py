@@ -154,6 +154,23 @@ class BotTest(unittest.TestCase):
         self.assertEqual(self.bot.store.watches(CHAT), [])
 
     # -- managing watches --------------------------------------------------
+    def test_status_shows_providers_interval_and_last_run(self) -> None:
+        self.seed_watch()
+        self.say("/status")
+        text = self.fake.last_text()
+        self.assertIn("Estado", text)
+        self.assertIn("ryanair", text)
+        self.assertIn("120 min", text)
+        self.assertIn("1 activas de 1", text)
+
+    def test_list_shows_the_best_price_seen(self) -> None:
+        self.seed_watch()
+        self.say("/check")
+        self.fake.clear()
+        self.say("/list")
+        self.assertIn("Mejor visto", self.fake.last_text())
+        self.assertIn("39,99", self.fake.last_text())
+
     def test_list_without_watches_invites_to_create_one(self) -> None:
         self.say("/list")
         self.assertIn("/new", self.fake.last_text())

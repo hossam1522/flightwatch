@@ -142,6 +142,16 @@ class BotStore:
                 ((now or utcnow()).isoformat(timespec="seconds"), chat_id),
             )
 
+    def last_run(self, chat_id: int) -> datetime | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT last_run_at FROM users WHERE chat_id = ?", (chat_id,)
+            ).fetchone()
+        if row is None or not row["last_run_at"]:
+            return None
+        value = datetime.fromisoformat(row["last_run_at"])
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
+
     # -- watches -----------------------------------------------------------
     def add_watch(self, chat_id: int, watch: Watch) -> str:
         with self._db() as db:

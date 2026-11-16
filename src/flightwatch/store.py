@@ -13,7 +13,7 @@ repeating itself*. Two tables carry that:
 from __future__ import annotations
 
 import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -192,6 +192,24 @@ class Store:
         )
         params.append(limit)
         return list(self._db.execute(sql, params))
+
+    def best_by_watch(self) -> dict[str, tuple[Decimal, date, str]]:
+        """Cheapest fare ever recorded per watch: watch → (price, departure, destination)."""
+        rows = self._db.execute(
+            "SELECT watch, price, departure, destination FROM ("
+            "  SELECT watch, price, departure, destination,"
+            "         ROW_NUMBER() OVER (PARTITION BY watch ORDER BY CAST(price AS REAL)) AS rn"
+            "  FROM fares"
+            ") WHERE rn = 1"
+        )
+        return {
+            row["watch"]: (
+                Decimal(row["price"]),
+                date.fromisoformat(row["departure"]),
+                row["destination"],
+            )
+            for row in rows
+        }
 
     def summary(self) -> list[sqlite3.Row]:
         return list(

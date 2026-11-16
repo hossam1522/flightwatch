@@ -11,6 +11,7 @@ import logging
 import os
 import threading
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ from ..engine import RunResult
 from ..engine import run as run_engine
 from ..models import Watch
 from ..notify import Transport
+from ..providers import PROVIDERS
 from ..store import Store
 from . import flow
 from .api import DEFAULT_BASE, TelegramAPI, TelegramError
@@ -31,6 +33,7 @@ COMMANDS: list[tuple[str, str]] = [
     ("new", "Nueva alerta de vuelo"),
     ("list", "Mis alertas"),
     ("check", "Buscar ahora"),
+    ("status", "Estado y proveedores"),
     ("interval", "Cada cuánto avisar"),
     ("cancel", "Cancelar lo que estoy escribiendo"),
     ("help", "Ayuda"),
@@ -316,6 +319,7 @@ class Bot:
             )
             return
         self._say(chat_id, "<b>Tus alertas</b>", html=True)
+        best = self._best_by_watch(chat_id)
         for index, stored in enumerate(watches, start=1):
             watch = stored.watch
             status = "✅ activa" if stored.active else "⏸ pausada"
@@ -330,6 +334,10 @@ class Bot:
                 f"✈️ {trip} · 💸 {budget}\n"
                 f"{status}"
             )
+            seen = best.get(watch.name)
+            if seen:
+                price, day, destination = seen
+                text += f"\n🏷 Mejor visto: {flow.fmt_price(price)} ({destination}, {day:%d/%m})"
             self._say(
                 chat_id,
                 text,
@@ -374,6 +382,39 @@ class Bot:
         elif action == "check":
             self._check(chat_id, [stored.watch])
 
+    def _best_by_watch(self, chat_id: int) -> dict[str, tuple[Decimal, date, str]]:
+        database = self.store.chat_db(chat_id)
+        if not database.exists():
+            return {}
+        with Store(database) as store:
+            return store.best_by_watch()
+
+    def _status(self, chat_id: int) -> None:
+        watches = self.store.watches(chat_id)
+        active = [stored for stored in watches if stored.active]
+        providers = ", ".join(
+            f"{name} {'✅' if provider.available(self.env) else '⚠️ sin clave'}"
+            for name, provider in sorted(PROVIDERS.items())
+        )
+        last = self.store.last_run(chat_id)
+        lines = [
+            "<b>Estado</b>",
+            f"· Alertas: {len(active)} activas de {len(watches)}",
+            f"· Reviso cada {self.store.interval(chat_id)} min",
+            f"· Proveedores: {providers}",
+            (
+                f"· Último chequeo: {last:%d/%m %H:%M}h"
+                if last
+                else "· Último chequeo: todavía ninguno"
+            ),
+        ]
+        best = self._best_by_watch(chat_id)
+        if best:
+            watch_name, (price, day, destination) = min(best.items(), key=lambda item: item[1][0])
+            best_line = f"{flow.fmt_price(price)} · {watch_name} ({destination}, {day:%d/%m})"
+            lines.append(f"· Mejor visto: {best_line}")
+        self._say(chat_id, "\n".join(lines), html=True)
+
     # -- searching ---------------------------------------------------------
     def _check(self, chat_id: int, watches: list[Watch]) -> None:
         if not watches:
@@ -414,6 +455,8 @@ class Bot:
                 self._say(chat_id, "No había nada a medias.")
             else:
                 self._say(chat_id, "Cancelado.")
+        elif command == "/status":
+            self._status(chat_id)
         elif command == "/interval":
             self._set_interval(chat_id, argument)
         elif command in {"/del", "/pause", "/resume"}:

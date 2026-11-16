@@ -70,6 +70,17 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(summary[0]["best_price"], 35.0)
         self.assertEqual(len(self.store.lows("Rome")), 1)
 
+    def test_best_by_watch_keeps_the_cheapest_row_per_watch(self) -> None:
+        self.store.record_fares("Rome", [make_fare(price=Decimal("40"))], now=NOW)
+        self.store.record_fares("Rome", [make_fare(price=Decimal("33"))], now=NOW)
+        self.store.record_fares(
+            "Lisbon", [make_fare(destination="LIS", price=Decimal("60"))], now=NOW
+        )
+        best = self.store.best_by_watch()
+        self.assertEqual(best["Rome"][0], Decimal("33"))
+        self.assertEqual(best["Rome"][2], "FCO")
+        self.assertEqual(best["Lisbon"][0], Decimal("60"))
+
     def test_runs_are_tracked(self) -> None:
         run_id = self.store.start_run(now=NOW)
         self.store.finish_run(run_id, fares_seen=12, alerts_sent=2, errors=["boom"], now=NOW)
