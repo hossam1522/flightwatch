@@ -363,6 +363,8 @@ class Bot:
             budget = flow.fmt_price(watch.max_price) if watch.max_price else "sin límite"
             if watch.round_trip and watch.trip_days:
                 trip = f"ida y vuelta · {watch.trip_days[0]}-{watch.trip_days[1]} noches"
+                if watch.return_from:
+                    trip += f" desde {watch.return_from}"
             else:
                 trip = "solo ida"
             text = (

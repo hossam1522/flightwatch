@@ -43,6 +43,7 @@ WATCH_KEYS = frozenset(
         "date_to",
         "max_price",
         "trip_days",
+        "return_from",
     }
 ) | frozenset(DEFAULTS)
 
@@ -162,6 +163,19 @@ def _build_watch(entry: Any, defaults: dict[str, Any], index: int) -> Watch:
     if max_price is not None and max_price <= 0:
         raise ConfigError(f"{name}: `max_price` must be greater than zero")
 
+    return_from = _as_optional_iata(entry.get("return_from"), f"{name}: `return_from`")
+    if return_from:
+        if not round_trip or trip_days is None:
+            raise ConfigError(
+                f"{name}: `return_from` (open-jaw) needs `round_trip = true` and `trip_days`"
+            )
+        if return_from in destinations:
+            raise ConfigError(f"{name}: `return_from` must differ from the destination")
+        if return_from in origins:
+            raise ConfigError(
+                f"{name}: `return_from` equals the origin; that is a normal round trip"
+            )
+
     return Watch(
         name=name,
         origins=origins,
@@ -186,7 +200,17 @@ def _build_watch(entry: Any, defaults: dict[str, Any], index: int) -> Watch:
         ),
         market=str(entry.get("market", defaults["market"])),
         adults=_as_int(entry.get("adults", defaults["adults"]), f"{name}: `adults`"),
+        return_from=return_from,
     )
+
+
+def _as_optional_iata(value: Any, field: str) -> str | None:
+    if value is None:
+        return None
+    codes = _iata_list(value, field)
+    if len(codes) != 1:
+        raise ConfigError(f"{field}: one airport code, not {len(codes)}")
+    return codes[0]
 
 
 def _iata_list(value: Any, field: str, *, allow_anywhere: bool = False) -> tuple[str, ...]:

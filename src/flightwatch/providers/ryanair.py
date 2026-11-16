@@ -46,6 +46,7 @@ PAUSE_S = 0.3  # be a good citizen between requests
 class RyanairProvider(Provider):
     name: ClassVar[str] = "ryanair"
     summary: ClassVar[str] = "Live Ryanair fares, no API key required (supports 'anywhere')."
+    supports_open_jaw: ClassVar[bool] = True
     license: ClassVar[str] = "unofficial"
     commercial_ok: ClassVar[bool] = False
     licence_note: ClassVar[str] = (
@@ -58,6 +59,8 @@ class RyanairProvider(Provider):
         self._requests = 0
 
     def search(self, watch: Watch) -> list[Fare]:
+        if watch.return_from:
+            return self._open_jaw(watch)
         fares: list[Fare] = []
         for origin in watch.origins:
             if watch.destinations:
@@ -74,6 +77,43 @@ class RyanairProvider(Provider):
             else:
                 fares.extend(self._list_search(origin, None, watch))
         return fares
+
+    # -- open-jaw: out to A, back from B ----------------------------------
+    def _open_jaw(self, watch: Watch) -> list[Fare]:
+        """Two one-way calendars paired by the trip window.
+
+        Ryanair prices each leg separately, so an open-jaw trip is the sum of the
+        cheapest outbound on a day and the cheapest return from another airport
+        inside `trip_days`.
+        """
+        cache: dict[tuple[str, str], list[Fare]] = {}
+        fares: list[Fare] = []
+        for origin in watch.origins:
+            for destination in watch.destinations:
+                outbound = self._one_way_legs(origin, destination, watch, cache)
+                inbound = self._one_way_legs(watch.return_from or "", origin, watch, cache)
+                fares.extend(_pair_open_jaw(outbound, inbound, watch))
+        return fares
+
+    def _one_way_legs(
+        self, origin: str, destination: str, watch: Watch, cache: dict[tuple[str, str], list[Fare]]
+    ) -> list[Fare]:
+        key = (origin.upper(), destination.upper())
+        if key in cache:
+            return cache[key]
+        clone = replace(
+            watch,
+            origins=(origin,),
+            destinations=(destination,),
+            round_trip=False,
+            return_from=None,
+            trip_days=None,
+        )
+        legs = self._calendar(origin, destination, clone)
+        if not legs:
+            legs = self._list_search(origin, destination, clone)
+        cache[key] = legs
+        return legs
 
     # -- per-day calendar --------------------------------------------------
     def _calendar(self, origin: str, destination: str, watch: Watch) -> list[Fare]:
@@ -268,6 +308,27 @@ def _list_params(origin: str, destination: str | None, watch: Watch) -> dict[str
     if destination:
         params["arrivalAirportIataCode"] = destination
     return params
+
+
+def _pair_open_jaw(outbound: list[Fare], inbound: list[Fare], watch: Watch) -> list[Fare]:
+    """Cheapest return per outbound day, keeping the return airport from the watch."""
+    low, high = watch.trip_days or (0, 30)
+    paired: list[Fare] = []
+    for out in outbound:
+        options = [back for back in inbound if low <= (back.departure - out.departure).days <= high]
+        if not options:
+            continue
+        back = min(options, key=lambda fare: fare.price)
+        paired.append(
+            replace(
+                out,
+                price=out.price + back.price,
+                return_date=back.departure,
+                return_origin=back.origin,
+                booking_url=google_flights_url(out.origin, out.destination, out.departure, None),
+            )
+        )
+    return paired
 
 
 def _pair_legs(outbound: list[Fare], inbound: list[Fare], watch: Watch) -> list[Fare]:

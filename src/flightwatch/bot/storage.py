@@ -294,6 +294,7 @@ def _to_spec(watch: Watch) -> dict[str, object]:
         "max_alerts": watch.max_alerts,
         "market": watch.market,
         "adults": watch.adults,
+        "return_from": watch.return_from,
     }
 
 
@@ -317,4 +318,5 @@ def _from_spec(spec: str) -> Watch:
         max_alerts=int(data.get("max_alerts", 3)),
         market=str(data.get("market", "es-es")),
         adults=int(data.get("adults", 1)),
+        return_from=data.get("return_from") or None,
     )

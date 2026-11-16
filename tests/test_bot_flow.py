@@ -64,6 +64,8 @@ class ConversationTest(unittest.TestCase):
             self.assertIsNone(error, text)
         state, error = flow.apply_callback(state, "f:trip:3-5")
         self.assertIsNone(error)
+        state, error = flow.apply_callback(state, "f:return_same")
+        self.assertIsNone(error)
         return state
 
     def test_happy_path_reaches_confirm(self) -> None:
@@ -154,6 +156,39 @@ class ConversationTest(unittest.TestCase):
         state, _ = flow.apply_text(state, "Roma", today=self.today)
         labels = [row[0][0] for row in flow.keyboard(state, today=self.today)]
         self.assertEqual(labels, ["nov 2026", "dic 2026", "ene 2027"])
+
+    def test_open_jaw_asks_for_the_return_airport(self) -> None:
+        state = draft()
+        for text in ("Madrid", "Roma", "marzo", "45"):
+            state, _ = flow.apply_text(state, text, today=self.today)
+        state, error = flow.apply_callback(state, "f:trip:3-5")
+        self.assertIsNone(error)
+        self.assertEqual(state.step, "return_from")
+        state, _ = flow.apply_callback(state, "f:return_other")
+        self.assertEqual(state.step, "return_city")
+        state, error = flow.apply_text(state, "Milán", today=self.today)
+        self.assertIsNone(error)
+        self.assertEqual(state.return_from, "MXP")
+        self.assertEqual(state.step, "confirm")
+
+        watch = flow.to_watch(state, today=self.today)
+        self.assertEqual(watch.return_from, "MXP")
+        self.assertIn("vuelta desde Milán", flow.summary(state))
+
+    def test_return_airport_must_differ_from_the_destination(self) -> None:
+        state = draft()
+        for text in ("Madrid", "Roma", "marzo", "45"):
+            state, _ = flow.apply_text(state, text, today=self.today)
+        state, _ = flow.apply_callback(state, "f:trip:3-5")
+        state, _ = flow.apply_callback(state, "f:return_other")
+        state, error = flow.apply_text(state, "Roma", today=self.today)
+        self.assertEqual(state.step, "return_city")
+        self.assertIn("mismo sitio", error or "")
+
+    def test_same_airport_means_a_plain_round_trip(self) -> None:
+        state = self.complete()
+        self.assertIsNone(state.return_from)
+        self.assertIsNone(flow.to_watch(state, today=self.today).return_from)
 
     def test_providers_can_be_chosen_when_saving(self) -> None:
         watch = flow.to_watch(

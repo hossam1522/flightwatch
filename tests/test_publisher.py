@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -112,6 +112,50 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(publisher.collect(("XXX",), env={}, today=date(2026, 11, 16)), {})
 
 
+class RoundTripProvider(Provider):
+    """Answers for whichever destinations the rotation asked about."""
+
+    name = "ryanair"
+
+    def search(self, watch: Watch) -> list[Fare]:
+        return [
+            make_fare(
+                origin=watch.origins[0],
+                destination=destination,
+                price=Decimal(38 + 14 * index),
+                departure=watch.date_from + timedelta(days=10 + index),
+                return_date=watch.date_from + timedelta(days=13 + index),
+            )
+            for index, destination in enumerate(watch.destinations)
+        ]
+
+
+class RoundTripTest(unittest.TestCase):
+    def setUp(self) -> None:
+        patcher = patch.dict(publisher.PROVIDERS, {"ryanair": RoundTripProvider})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_round_trip_collect_keeps_pairs_and_sorts_by_price(self) -> None:
+        by_origin = publisher.collect_round_trips(
+            ("MAD",), per_origin=2, env={}, today=date(2026, 11, 16)
+        )
+        fares = by_origin["MAD"]
+        self.assertTrue(all(fare.return_date for fare in fares))
+        self.assertEqual([fare.price for fare in fares], sorted(fare.price for fare in fares))
+        self.assertLessEqual(len(fares), 2)
+
+    def test_slots_alternate_one_way_and_return(self) -> None:
+        env = {"CHANNEL_TRIP": "mixed"}
+        self.assertEqual(publisher.trip_for_slot(env, 0), "one-way")
+        self.assertEqual(publisher.trip_for_slot(env, 1), "round-trip")
+
+    def test_slots_are_parsed_and_sorted(self) -> None:
+        self.assertEqual(publisher.slots_from_env({"CHANNEL_SLOTS": "20, 9,14"}), (9, 14, 20))
+        self.assertEqual(publisher.slots_from_env({}), (9,))
+        self.assertEqual(publisher.slots_from_env({"CHANNEL_SLOTS": "99"}), (9,))
+
+
 class RenderTest(unittest.TestCase):
     def test_digest_has_heading_prices_links_and_disclaimer(self) -> None:
         fare = make_fare(origin="MAD", destination="RBA", price=Decimal("14.99"))
@@ -121,6 +165,14 @@ class RenderTest(unittest.TestCase):
         self.assertIn("€14.99", text)
         self.assertIn("<a href=", text)
         self.assertIn("sujetos a disponibilidad", text)
+
+    def test_codes_are_shown_as_city_names(self) -> None:
+        fare = make_fare(
+            origin="MAD", destination="RAK", price=Decimal("29.98"), destination_name=None
+        )
+        text = publisher.render({"MAD": [fare]}, today=date(2026, 11, 16))
+        self.assertIn("Marrakech", text)
+        self.assertNotIn("· RAK ·", text)
 
     def test_nothing_to_say_renders_empty(self) -> None:
         self.assertEqual(publisher.render({}), "")

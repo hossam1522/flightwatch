@@ -20,6 +20,7 @@ from decimal import Decimal
 from pathlib import Path
 from urllib.parse import quote
 
+from .bot.airports import format_airport
 from .bot.api import TelegramAPI
 from .models import Fare, Watch, fmt_money
 from .providers import PROVIDERS
@@ -29,6 +30,31 @@ log = logging.getLogger(__name__)
 
 DEFAULT_ORIGINS = ("MAD",)
 DEFAULT_PER_ORIGIN = 2
+DEFAULT_SLOTS = (9,)
+# Leisure airports worth checking for a return trip, rotated by day so a channel
+# does not repeat the same four destinations every morning.
+ROUND_TRIP_CANDIDATES = (
+    "FCO",
+    "CIA",
+    "LIS",
+    "OPO",
+    "RAK",
+    "AGA",
+    "TNG",
+    "NDR",
+    "PMO",
+    "CTA",
+    "BUD",
+    "PRG",
+    "VIE",
+    "AMS",
+    "BER",
+    "KRK",
+    "DUB",
+    "LON",
+    "MIL",
+    "PAR",
+)
 DEFAULT_HORIZON_DAYS = 60
 REPOST_DAYS = 7
 DISCLAIMER = "Precios vistos hoy en la búsqueda; sujetos a disponibilidad."
@@ -122,6 +148,56 @@ def _best_per_destination(fares: list[Fare], watch: Watch) -> list[Fare]:
     return sorted(best.values(), key=lambda fare: (fare.price, fare.departure))
 
 
+def collect_round_trips(
+    origins: tuple[str, ...],
+    *,
+    env: dict[str, str] | None = None,
+    per_origin: int = DEFAULT_PER_ORIGIN,
+    max_price: Decimal | None = None,
+    nights: tuple[int, int] = (2, 7),
+    today: date | None = None,
+) -> dict[str, list[Fare]]:
+    """Cheapest return trips to a rotating shortlist of leisure destinations."""
+    env = dict(env if env is not None else os.environ)
+    start = today or date.today()
+    rotation = _rotate(ROUND_TRIP_CANDIDATES, start.toordinal())
+    by_origin: dict[str, list[Fare]] = {}
+    for origin in origins:
+        destinations = tuple(code for code in rotation if code != origin)[: per_origin * 2]
+        watch = Watch(
+            name=f"channel-rt-{origin}",
+            origins=(origin,),
+            destinations=destinations,
+            date_from=start + timedelta(days=7),
+            date_to=start + timedelta(days=45),
+            max_price=max_price,
+            round_trip=True,
+            trip_days=nights,
+            providers=tuple(name for name in ("ryanair",) if name in PROVIDERS),
+            market=env.get("CHANNEL_MARKET", "es-es"),
+        )
+        found: list[Fare] = []
+        for name in watch.providers:
+            provider_cls = PROVIDERS.get(name)
+            if provider_cls is None or not provider_cls.available(env):
+                continue
+            try:
+                found.extend(provider_cls(env=env).search(watch))
+            except Exception as exc:  # noqa: BLE001
+                log.warning("channel: %s failed for %s (round trip): %s", name, origin, exc)
+        deals = _best_per_destination(found, watch)
+        if deals:
+            by_origin[origin] = deals[:per_origin]
+    return by_origin
+
+
+def _rotate(items: tuple[str, ...], seed: int) -> tuple[str, ...]:
+    if not items:
+        return items
+    offset = seed % len(items)
+    return items[offset:] + items[:offset]
+
+
 def render(by_origin: dict[str, list[Fare]], *, today: date | None = None) -> str:
     """The message a channel would receive. Plain enough to read in a notification."""
     start = today or date.today()
@@ -139,7 +215,7 @@ def render(by_origin: dict[str, list[Fare]], *, today: date | None = None) -> st
         for fare in fares:
             when = f"{fare.departure:%d/%m}"
             price = fmt_money(fare.price, fare.currency)
-            destination = fare.destination_name or fare.destination
+            destination = fare.destination_name or format_airport(fare.destination)
             link = fare.booking_url or ""
             row = f"· {destination} · {when} · " + (
                 f'<a href="{link}">{price}</a>' if link else price
@@ -190,6 +266,19 @@ class ChannelStore:
                 " ON CONFLICT(identity) DO UPDATE SET price = excluded.price,"
                 " posted_at = excluded.posted_at",
                 [(_identity(fare), str(fare.price), stamp) for fare in fares],
+            )
+
+    def slot_done(self, key: str) -> bool:
+        with self._db() as db:
+            row = db.execute("SELECT value FROM meta WHERE key = ?", (f"slot:{key}",)).fetchone()
+        return bool(row and row["value"] == "1")
+
+    def mark_slot(self, key: str) -> None:
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO meta (key, value) VALUES (?, '1')"
+                " ON CONFLICT(key) DO UPDATE SET value = '1'",
+                (f"slot:{key}",),
             )
 
     def last_publish_date(self) -> str:
@@ -281,6 +370,7 @@ def publish_once(
     origins: tuple[str, ...] | None = None,
     per_origin: int = DEFAULT_PER_ORIGIN,
     max_price: Decimal | None = None,
+    trip: str = "one-way",
     dry_run: bool = False,
 ) -> Digest:
     """Build today's digest, skip what was already posted, and send it."""
@@ -289,7 +379,12 @@ def publish_once(
     store = ChannelStore(Path(data_dir) / "channel.sqlite3")
     fresh: dict[str, list[Fare]] = {}
 
-    collected = collect(origins, env=env, per_origin=per_origin * 3, max_price=max_price)
+    if trip == "round-trip":
+        collected = collect_round_trips(
+            origins, env=env, per_origin=per_origin * 3, max_price=max_price
+        )
+    else:
+        collected = collect(origins, env=env, per_origin=per_origin * 3, max_price=max_price)
     seen = store.recently_posted()
     for origin, fares in collected.items():
         picked = with_links(
@@ -313,6 +408,26 @@ def publish_once(
     return digest
 
 
+def slots_from_env(env: dict[str, str] | None = None) -> tuple[int, ...]:
+    source = env if env is not None else os.environ
+    raw = source.get("CHANNEL_SLOTS") or source.get("CHANNEL_HOUR") or "9"
+    hours = []
+    for chunk in raw.split(","):
+        chunk = chunk.strip()
+        if chunk.isdigit() and 0 <= int(chunk) <= 23:
+            hours.append(int(chunk))
+    return tuple(sorted(set(hours))) or DEFAULT_SLOTS
+
+
+def trip_for_slot(env: dict[str, str] | None, index: int) -> str:
+    """Alternate one-way and return trips when the channel is set to mixed."""
+    source = env if env is not None else os.environ
+    mode = (source.get("CHANNEL_TRIP") or "one-way").strip().lower()
+    if mode in {"round-trip", "both", "mixed"}:
+        return "round-trip" if index % 2 else "one-way"
+    return "one-way"
+
+
 def run_daily(
     api: TelegramAPI,
     chat_id: str | int,
@@ -322,18 +437,33 @@ def run_daily(
     hour: int = 9,
     stop: threading.Event | None = None,
 ) -> None:
-    """Publish once a day at ``hour`` (server time), forever."""
+    """Publish at every configured slot (server time), once each, forever."""
+    env = dict(env if env is not None else os.environ)
     store = ChannelStore(Path(data_dir) / "channel.sqlite3")
+    configured = env.get("CHANNEL_SLOTS") or env.get("CHANNEL_HOUR")
+    slots = slots_from_env(env) if configured else ((hour,) if 0 <= hour <= 23 else DEFAULT_SLOTS)
     stop = stop or threading.Event()
     while not stop.is_set():
         try:
             now = datetime.now()
-            if now.hour >= hour and store.last_publish_date() != now.date().isoformat():
-                digest = publish_once(api, chat_id, data_dir=data_dir, env=env)
-                log.info("channel: %s fares published", len(digest.fares))
+            for index, slot in enumerate(slots):
+                key = f"{now.date().isoformat()}:{slot:02d}"
+                if now.hour == slot and store.slot_done(key) is False:
+                    digest = publish_once(
+                        api,
+                        chat_id,
+                        data_dir=data_dir,
+                        env=env,
+                        trip=trip_for_slot(env, index),
+                    )
+                    store.mark_slot(key)
+                    log.info("channel: slot %02d → %s fares", slot, len(digest.fares))
+                elif now.hour > slot and store.slot_done(key) is False:
+                    log.info("channel: missed slot %02d, skipping", slot)
+                    store.mark_slot(key)
         except Exception:  # noqa: BLE001 - the daily loop must survive a bad day
             log.exception("channel publish failed")
-        stop.wait(300)
+        stop.wait(240)
 
 
 def describe(env: dict[str, str] | None = None) -> str:
@@ -344,5 +474,6 @@ def describe(env: dict[str, str] | None = None) -> str:
     origins = ", ".join(origins_from_env(source))
     return (
         f"channel: {source.get('CHANNEL_ID')} · origins {origins}"
-        f" · hour {source.get('CHANNEL_HOUR', '9')} · per origin {per_origin}"
+        f" · slots {', '.join(str(s) for s in slots_from_env(source))}"
+        f" · trip {source.get('CHANNEL_TRIP', 'one-way')} · per origin {per_origin}"
     )

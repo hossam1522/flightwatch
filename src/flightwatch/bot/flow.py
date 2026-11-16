@@ -90,6 +90,8 @@ class Draft:
     max_price: Decimal | None = None
     round_trip: bool = False
     trip_days: tuple[int, int] | None = None
+    return_from: str | None = None
+    return_label: str | None = None
 
     @property
     def anywhere(self) -> bool:
@@ -122,6 +124,14 @@ def prompt(draft: Draft) -> str:
         )
     if draft.step == "trip":
         return "¿Ida y vuelta o solo ida?"
+    if draft.step == "return_from":
+        return (
+            "¿La vuelta sale del mismo aeropuerto al que llegas?\n"
+            "Si vuelves desde otra ciudad (por ejemplo, llegas a Roma y vuelves desde Milán), "
+            "te busco las dos piernas por separado."
+        )
+    if draft.step == "return_city":
+        return "¿Desde qué aeropuerto vuelves? Escríbelo: <b>Milán</b>, <b>MXP</b>…"
     return summary(draft)
 
 
@@ -141,6 +151,11 @@ def keyboard(draft: Draft, *, today: date | None = None) -> list[list[tuple[str,
             [("Solo ida", "f:trip:one")],
             [("3-5 noches", "f:trip:3-5")],
             [("6-8 noches", "f:trip:6-8")],
+        ]
+    if draft.step == "return_from":
+        return [
+            [("↩️ Vuelvo al mismo", "f:return_same")],
+            [("🔄 Vuelvo desde otro", "f:return_other")],
         ]
     if draft.step == "confirm":
         return [[("✅ Guardar alerta", "save"), ("✖️ Cancelar", "cancel")]]
@@ -203,6 +218,21 @@ def apply_text(draft: Draft, text: str, *, today: date | None = None) -> tuple[D
     if draft.step == "trip":
         return draft, "Elige una opción con los botones de abajo."
 
+    if draft.step == "return_city":
+        code, label = _resolve(raw)
+        if code is None:
+            return (
+                draft,
+                "No conozco ese aeropuerto. Prueba con la ciudad (Milán) o el código (MXP).",
+            )
+        if code == draft.destination:
+            return draft, "Ese es el destino; la vuelta saldría del mismo sitio."
+        draft.return_from, draft.return_label, draft.step = code, label, "confirm"
+        return draft, None
+
+    if draft.step == "return_from":
+        return draft, "Elige con los botones: mismo aeropuerto u otro."
+
     return draft, "Pulsa «Guardar alerta» o «Cancelar»."
 
 
@@ -220,7 +250,18 @@ def apply_callback(draft: Draft, data: str) -> tuple[Draft, str | None]:
         if option is None:
             return draft, "Opción no válida."
         draft.round_trip, draft.trip_days = option
-        draft.step = "confirm"
+        if draft.round_trip and draft.destination:
+            draft.step = "return_from"
+        else:
+            draft.step = "confirm"
+        return draft, None
+
+    if data == "return_same" and draft.step == "return_from":
+        draft.return_from, draft.return_label, draft.step = None, None, "confirm"
+        return draft, None
+
+    if data == "return_other" and draft.step == "return_from":
+        draft.step = "return_city"
         return draft, None
     return draft, "Ese botón ya no aplica. Usa /new para empezar de cero."
 
@@ -249,6 +290,7 @@ def to_watch(
         trip_days=draft.trip_days,
         providers=tuple(providers),
         market="es-es",
+        return_from=draft.return_from,
         # Two offers per search is plenty in a chat; more feels like spam.
         max_alerts=2,
     )
@@ -269,7 +311,12 @@ def summary(draft: Draft) -> str:
         lines.append("💸 sin límite de precio: aviso de bajadas")
     if draft.round_trip:
         low, high = draft.trip_days or (0, 0)
-        lines.append(f"🔁 ida y vuelta, {low}-{high} noches")
+        extra = (
+            f" · vuelta desde {draft.return_label or draft.return_from}"
+            if draft.return_from
+            else ""
+        )
+        lines.append(f"🔁 ida y vuelta, {low}-{high} noches{extra}")
     else:
         lines.append("➡️ solo ida")
     lines.append("\n¿La guardo?")

@@ -59,6 +59,7 @@ class Fare:
     departure_time: str | None = None
     booking_url: str | None = None
     gate: str | None = None  # where the cached fare was found (e.g. "Kiwi.com")
+    return_origin: str | None = None  # open-jaw: the inbound starts somewhere else
 
     @property
     def trip_days(self) -> int | None:
@@ -71,6 +72,17 @@ class Fare:
     def route(self) -> str:
         return f"{self.origin} → {self.destination}"
 
+    @property
+    def open_jaw(self) -> bool:
+        """Returning from a different airport than the one you landed at."""
+        return bool(self.return_origin and self.return_origin != self.destination)
+
+    @property
+    def inbound_route(self) -> str | None:
+        if not self.return_date or not self.return_origin:
+            return None
+        return f"{self.return_origin} → {self.origin}"
+
     def identity(self) -> tuple[str, str, str, str, str, str]:
         """Stable key: the same flight on the same dates is one thing to track.
 
@@ -82,6 +94,7 @@ class Fare:
             self.destination,
             self.departure.isoformat(),
             self.return_date.isoformat() if self.return_date else "",
+            (self.return_origin or "").upper(),
             self.currency.upper(),
         )
 
@@ -105,6 +118,7 @@ class Watch:
     max_alerts: int = 3
     market: str = "en-gb"
     adults: int = 1
+    return_from: str | None = None  # open-jaw: fly back from another airport
 
     @property
     def anywhere(self) -> bool:
@@ -114,7 +128,10 @@ class Watch:
     def route_label(self) -> str:
         origins = "/".join(self.origins)
         destinations = "/".join(self.destinations) if self.destinations else "anywhere"
-        return f"{origins} → {destinations}"
+        label = f"{origins} → {destinations}"
+        if self.return_from:
+            label += f" (vuelta desde {self.return_from})"
+        return label
 
     def allows(self, fare: Fare) -> bool:
         """Does this fare answer the watch? Pure function, no I/O."""
@@ -127,6 +144,8 @@ class Watch:
         if fare.currency.upper() != self.currency.upper():
             return False
         if self.round_trip and fare.return_date is None:
+            return False
+        if self.return_from and (fare.return_origin or "").upper() != self.return_from:
             return False
         if self.trip_days and fare.return_date is not None:
             low, high = self.trip_days

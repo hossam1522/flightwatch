@@ -92,6 +92,18 @@ round_trip = true
 trip_days = [3, 5]
 max_price = 45
 
+# Open-jaw: out to Rome, back from Milan
+[[watch]]
+name = "Roma y vuelta desde Milán"
+from = "MAD"
+to = "FCO"
+return_from = "MXP"
+date_from = 2027-02-01
+date_to = 2027-02-28
+round_trip = true
+trip_days = [3, 6]
+max_price = 90
+
 [[watch]]
 name = "Surprise me from Madrid"   # no `to` = anywhere the provider flies
 from = "MAD"
@@ -109,6 +121,7 @@ max_price = 25
 | `max_price` | number | none | Per-traveller budget; omit for "any price" |
 | `round_trip` | bool | `false` | Require a return leg |
 | `trip_days` | int or `[min, max]` | none | Nights away; required with `round_trip` |
+| `return_from` | IATA | none | Open-jaw: fly back from another airport (needs `round_trip` + `trip_days`) |
 | `providers` | list | `["ryanair"]` | Fare sources to query |
 | `cooldown_hours` | number | `12` | Quiet period between repeat alerts |
 | `drop_percent` | number | `15` | Minimum fall (vs last alert) to re-notify |
@@ -238,7 +251,8 @@ The bot answers one person; a channel builds an audience. `flightwatch publish` 
 ```bash
 export CHANNEL_ID=@alabaja_chollos     # create a public channel, add the bot as admin
 export CHANNEL_ORIGINS=MAD,AGP,SVQ     # airports to scan
-export CHANNEL_HOUR=9                  # daily, server time
+export CHANNEL_SLOTS=9,14,20           # publish up to three times a day
+export CHANNEL_TRIP=mixed              # alternate one-way deals and return trips
 export TRAVELPAYOUTS_MARKER=806700     # your Partner ID
 export TRAVELPAYOUTS_SUBID=canal       # so channel clicks are reported separately
 
@@ -248,7 +262,7 @@ flightwatch publish                    # post it
 
 Promote with a tracked deep link: `t.me/AlaBajaBot?start=tiktok` stores the source on the user, and `/stats` (only for `ADMIN_CHAT_ID`) shows users per source, so you know which placement actually works.
 
-The bot process publishes on its own once `CHANNEL_ID` exists (no cron needed). Every deal carries an attributed link (`marker.subid`), anything posted in the last 7 days is not repeated, and each post ends with "precios vistos hoy, sujetos a disponibilidad".
+The bot process publishes on its own once `CHANNEL_ID` exists (no cron needed): one message per slot, alternating one-way deals and return trips when `CHANNEL_TRIP=mixed`, with a rotating shortlist of leisure destinations for the return-trip slot. Every deal carries an attributed link (`marker.subid`), anything posted in the last 7 days is not repeated, and each post ends with "precios vistos hoy, sujetos a disponibilidad".
 
 Two honest notes. **Ryanair pays no commission**, so a Ryanair deal earns nothing directly; its link goes to an Aviasales search carrying your marker and only earns if Aviasales sells that route with another airline. And **a channel without an audience earns nothing**, so treat it as publishing: frequency, tone and real deals matter more than the code.
 
@@ -308,7 +322,7 @@ src/flightwatch/
   publisher.py      daily channel digest: collect, dedupe, render, post
   providers/        ryanair.py, travelpayouts.py, amadeus.py, base.py
   bot/              Telegram bot: api.py, flow.py, storage.py, airports.py, app.py
-tests/              208 tests, fixtures captured from the real API, fake Telegram server
+tests/              219 tests, fixtures captured from the real API, fake Telegram server
 docs/ARCHITECTURE.md
 ```
 
@@ -325,7 +339,7 @@ Most of that 29 MB is the CPython interpreter itself. Requests are sequential on
 ## Development
 
 ```bash
-python -m unittest discover -s tests -t . -v   # 208 tests, no dependencies
+python -m unittest discover -s tests -t . -v   # 219 tests, no dependencies
 ruff check .                                   # lint
 ruff format --check .
 ```

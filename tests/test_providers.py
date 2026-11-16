@@ -13,7 +13,7 @@ from flightwatch.providers.amadeus import AmadeusProvider, _sample_dates
 from flightwatch.providers.base import ProviderError, google_flights_url
 from flightwatch.providers.ryanair import RyanairProvider
 from flightwatch.providers.travelpayouts import TravelpayoutsProvider, _months
-from tests.helpers import make_watch
+from tests.helpers import make_fare, make_watch
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -196,6 +196,47 @@ class RyanairTest(unittest.TestCase):
             self.assertRaises(ProviderError),
         ):
             self.provider.search(make_watch(round_trip=False))
+
+
+class OpenJawTest(unittest.TestCase):
+    def test_ryanair_pairs_outbound_with_the_cheapest_return_from_elsewhere(self) -> None:
+        from flightwatch.providers.ryanair import _pair_open_jaw
+
+        watch = make_watch(round_trip=True, trip_days=(3, 5), return_from="MXP")
+        outs = [
+            make_fare(departure=date(2027, 2, 1), price=Decimal("20.00")),
+            make_fare(departure=date(2027, 2, 10), price=Decimal("25.00")),
+        ]
+        backs = [
+            make_fare(
+                origin="MXP",
+                destination="MAD",
+                departure=date(2027, 2, 4),
+                price=Decimal("30.00"),
+            ),
+            make_fare(
+                origin="MXP",
+                destination="MAD",
+                departure=date(2027, 2, 5),
+                price=Decimal("18.00"),
+            ),
+            make_fare(
+                origin="MXP",
+                destination="MAD",
+                departure=date(2027, 2, 13),
+                price=Decimal("9.00"),
+            ),
+        ]
+        paired = _pair_open_jaw(outs, backs, watch)
+        self.assertEqual(len(paired), 2)
+        self.assertEqual(paired[0].price, Decimal("38.00"))  # 20 + 18
+        self.assertEqual(paired[0].return_date, date(2027, 2, 5))
+        self.assertEqual(paired[0].return_origin, "MXP")
+        self.assertTrue(paired[0].open_jaw)
+
+    def test_open_jaw_is_only_offered_by_providers_that_can(self) -> None:
+        self.assertTrue(RyanairProvider.supports_open_jaw)
+        self.assertTrue(TravelpayoutsProvider.supports_open_jaw)
 
 
 class TravelpayoutsTest(unittest.TestCase):

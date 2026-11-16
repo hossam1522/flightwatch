@@ -66,6 +66,7 @@ max_price = 25
 | `max_price` | número | ninguno | Presupuesto por persona |
 | `round_trip` | bool | `false` | Exige vuelta |
 | `trip_days` | entero o `[mín, máx]` | ninguno | Noches fuera |
+| `return_from` | IATA | ninguno | Open-jaw: vuelves desde otro aeropuerto (exige `round_trip` y `trip_days`) |
 | `providers` | lista | `["ryanair"]` | Fuentes a consultar |
 | `cooldown_hours` | número | `12` | Silencio entre avisos repetidos |
 | `drop_percent` | número | `15` | Bajada mínima para volver a avisar |
@@ -217,6 +218,6 @@ Códigos de salida: `0` todo bien, `1` error, `2` hay avisos (útil en scripts).
 - Los precios son **por persona**, tal y como los da el proveedor. Sin conversión de divisa ni equipaje.
 - No reserva: cada aviso lleva un enlace a Google Flights.
 - El endpoint de Ryanair es público pero no documentado; úsalo con cabeza (cada horas, no cada segundo) y para uso personal.
-- Tests: `python -m unittest discover -s tests -t . -v` (208 tests, sin red).
+- Tests: `python -m unittest discover -s tests -t . -v` (219 tests, sin red).
 
 Licencia MIT.

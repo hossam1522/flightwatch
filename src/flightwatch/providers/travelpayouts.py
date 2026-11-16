@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import logging
 import urllib.parse
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, ClassVar
@@ -51,6 +52,7 @@ class TravelpayoutsProvider(Provider):
     )
     env_vars: ClassVar[tuple[str, ...]] = ("TRAVELPAYOUTS_TOKEN",)
     requires_destination: ClassVar[bool] = False
+    supports_open_jaw: ClassVar[bool] = True
     license: ClassVar[str] = "official"
     commercial_ok: ClassVar[bool] = True
     licence_note: ClassVar[str] = (
@@ -72,7 +74,10 @@ class TravelpayoutsProvider(Provider):
         for origin in watch.origins:
             if watch.destinations:
                 for destination in watch.destinations:
-                    fares.extend(self._calendar(origin, destination, watch, token))
+                    if watch.return_from:
+                        fares.extend(self._open_jaw(origin, destination, watch, token))
+                    else:
+                        fares.extend(self._calendar(origin, destination, watch, token))
             else:
                 fares.extend(self._anywhere(origin, watch, token))
         return fares
@@ -233,6 +238,43 @@ class TravelpayoutsProvider(Provider):
                 url = f"{url}{separator}marker={urllib.parse.quote(self._attribution)}"
             return url
         return google_flights_url(origin, destination, departure, return_date)
+
+    def _open_jaw(self, origin: str, destination: str, watch: Watch, token: str) -> list[Fare]:
+        """Out to A and back from B: two one-way searches, paired by trip length."""
+        cheapest = replace(
+            watch,
+            round_trip=False,
+            return_from=None,
+            destinations=(destination,),
+            origins=(origin,),
+        )
+        outbound = self._calendar(origin, destination, cheapest, token)
+        back_watch = replace(
+            cheapest,
+            origins=(watch.return_from or "",),
+            destinations=(origin,),
+        )
+        inbound = self._calendar(watch.return_from or "", origin, back_watch, token)
+
+        low, high = watch.trip_days or (0, 30)
+        paired: list[Fare] = []
+        for out in outbound:
+            options = [
+                back for back in inbound if low <= (back.departure - out.departure).days <= high
+            ]
+            if not options:
+                continue
+            back = min(options, key=lambda fare: fare.price)
+            paired.append(
+                replace(
+                    out,
+                    price=out.price + back.price,
+                    return_date=back.departure,
+                    return_origin=back.origin,
+                    booking_url=out.booking_url,
+                )
+            )
+        return paired
 
     # -- anywhere ----------------------------------------------------------
     def _anywhere(self, origin: str, watch: Watch, token: str) -> list[Fare]:

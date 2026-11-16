@@ -149,6 +149,12 @@ def build_parser() -> argparse.ArgumentParser:
     publish.add_argument("--origins", default=None, help="comma separated IATA codes")
     publish.add_argument("--per-origin", type=int, default=2, help="deals per origin (default: 2)")
     publish.add_argument(
+        "--trip",
+        choices=("one-way", "round-trip"),
+        default="one-way",
+        help="one-way deals or return trips (default: one-way)",
+    )
+    publish.add_argument(
         "--max-price", type=float, default=None, help="only fares below this price"
     )
     publish.add_argument("--data-dir", default=".", help="where the posted log lives")
@@ -356,6 +362,7 @@ def cmd_publish(args: argparse.Namespace) -> int:
         origins=origins,
         per_origin=args.per_origin,
         max_price=Decimal(str(args.max_price)) if args.max_price else None,
+        trip=args.trip,
         dry_run=args.dry_run,
     )
     if digest.empty:

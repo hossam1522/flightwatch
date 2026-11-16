@@ -31,6 +31,7 @@ STRINGS = {
         "new_low": "📉 New low · previous best {price} ({when})",
         "departs": "departs",
         "gate": "via",
+        "back_from": "return from",
     },
     "es": {
         "header": "✈️ FlightWatch — {count} oferta{s} que merece la pena",
@@ -43,6 +44,7 @@ STRINGS = {
         "new_low": "📉 Mínimo nuevo · antes {price} ({when})",
         "departs": "sale a las",
         "gate": "vía",
+        "back_from": "vuelta desde",
     },
 }
 
@@ -195,6 +197,8 @@ def render_alert(alert: Alert, lang: str = "en") -> str:
     if flight:
         if fare.departure_time:
             flight += f" · {strings['departs']} {fare.departure_time}"
+        if fare.return_date and fare.return_origin and fare.open_jaw:
+            lines.append(f"↩️ {strings['back_from']} {fare.return_origin}")
         lines.append(f"🛫 {flight}")
     if fare.gate:
         lines.append(f"🛒 {strings['gate']} {fare.gate}")

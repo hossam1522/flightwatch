@@ -130,6 +130,8 @@ class BotTest(unittest.TestCase):
         self.assertIn("ida y vuelta", self.fake.last_text().lower())
         self.assertIn("f:trip:3-5", self.fake.buttons())
         self.tap("f:trip:3-5")
+        self.assertIn("mismo aeropuerto", self.fake.last_text().lower())
+        self.tap("f:return_same")
         self.assertIn("¿La guardo?", self.fake.last_text())
         self.assertIn("save", self.fake.buttons())
         self.tap("save")
@@ -142,6 +144,20 @@ class BotTest(unittest.TestCase):
         self.assertEqual(watch.trip_days, (3, 5))
         self.assertEqual(watch.max_price, Decimal("45.00"))
         self.assertIn("guardada", self.fake.last_text().lower())
+
+    def test_open_jaw_watch_through_the_chat(self) -> None:
+        self.say("/new")
+        self.say("madrid")
+        self.say("roma")
+        self.say("marzo")
+        self.say("90")
+        self.tap("f:trip:3-5")
+        self.tap("f:return_other")
+        self.say("milán")
+        self.tap("save")
+        watch = self.bot.store.watches(CHAT)[0].watch
+        self.assertEqual(watch.return_from, "MXP")
+        self.assertEqual(watch.destinations, ("FCO",))
 
     def test_new_watch_uses_travelpayouts_when_its_token_is_configured(self) -> None:
         self.bot.env["TRAVELPAYOUTS_TOKEN"] = "token"

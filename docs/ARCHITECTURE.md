@@ -176,6 +176,15 @@ Three rules the provider enforces:
 
 Rate limit is 300 requests/minute per token (`X-Rate-Limit`, `X-Rate-Limit-Reset: 60`); a run with a handful of watches uses one to six.
 
+## Open-jaw trips
+
+`return_from` turns a round trip into "out to A, back from B" (Madrid→Rome, Milan→Madrid).
+
+- Ryanair prices each leg separately, so the provider runs two one-way calendars (origin→destination and return_from→origin) and pairs, for every outbound day, the cheapest return that fits `trip_days`.
+- Travelpayouts does the same with two `grouped_prices` searches (`one_way=true`), keeping the outbound affiliate link.
+- `Fare.return_origin` carries the airport the inbound leaves from; `Watch.allows()` rejects fares whose return leg does not start there, and the alert renders "↩️ vuelta desde MXP".
+- The total is the sum of two real fares, not a quoted open-jaw itinerary: the booking link opens the outbound search so the user confirms both legs.
+
 ## The channel publisher
 
 `publisher.py` is a third front-end: no watches, no users, just "what is cheap from these airports right now".
@@ -195,7 +204,8 @@ CHANNEL_ORIGINS ──▶ collect()   per origin: providers → best fare per de
 
 - **Dedupe is per itinerary and 7 days.** A route/date already posted is not repeated, which is what keeps a daily channel from becoming noise.
 - **Two link modes.** `CHANNEL_LINK_MODE=affiliate` (default) attributes every deal with `marker.subid`; `provider` links to exactly the fare quoted. Ryanair pays nothing either way.
-- **One post a day**, tracked in `meta.last_date`, so a container restart mid-day does not double-post.
+- **Slots, not a single hour.** `CHANNEL_SLOTS=9,14,20` publishes once per slot; `meta.slot:<date>:<hour>` guarantees exactly one post per slot even across container restarts.
+- **Two kinds of deal.** `CHANNEL_TRIP=mixed` alternates one-way "anywhere" digests with return trips, which use a rotating shortlist of leisure destinations (return-trip searches need a destination to exist at all).
 
 ## The Telegram bot
 
@@ -229,7 +239,7 @@ Splitting per chat means the watch name rendered in an alert is the human name (
 
 ## Testing strategy
 
-208 tests, no network, no fixtures that drift:
+219 tests, no network, no fixtures that drift:
 
 | Layer | How it is tested |
 |---|---|
