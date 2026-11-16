@@ -80,53 +80,60 @@ class Deal:
     slug: str
 
 
+def fade(t: float, start: float, end: float, *, fin: float = 0.35, fout: float = 0.35) -> float:
+    """0 outside [start, end), ramps in and out so text never collides."""
+    if t < start or t >= end:
+        return 0.0
+    rising = min(1.0, (t - start) / fin) if fin else 1.0
+    falling = min(1.0, (end - t) / fout) if fout else 1.0
+    return max(0.0, min(rising, falling))
+
+
 def frame_at(t: float, deal: Deal, base: Image.Image) -> Image.Image:
     img = base.convert("RGBA")
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
 
-    # --- scene 1: city (0 - 2.6 s)
-    a1 = ease_out(t / 0.5)
-    if t < 3.0:
-        slide = int((1 - a1) * 60)
+    # scene 1 — city (0.0 - 3.2)
+    a1 = fade(t, 0.0, 3.2, fin=0.45, fout=0.4)
+    if a1 > 0:
+        slide = int((1 - ease_out(t / 0.5)) * 60)
         center(d, "CHOLLO DE VUELO", 380 + slide, 44, MINT, max_width=760, alpha=int(a1 * 255))
         center(d, deal.city.upper(), 470 + slide, 150, WHITE, max_width=940, alpha=int(a1 * 255))
 
-    # --- scene 2: price + dates (2.4 - 7.4 s)
-    if 2.4 <= t < 7.6:
-        k = ease_in_out((t - 2.4) / 0.6)
-        y = 760 + int((1 - k) * 40)
-        center(d, "DESDE", y - 10, 38, MUTED, max_width=420, alpha=int(k * 255))
-        # counting price
+    # scene 2 — price + dates (3.2 - 7.4)
+    a2 = fade(t, 3.2, 7.4, fin=0.4, fout=0.4)
+    if a2 > 0:
+        y = 760
+        k = ease_in_out((t - 3.2) / 0.5)
+        center(d, "DESDE", y - 10, 38, MUTED, max_width=420, alpha=int(a2 * 255 * k))
         target = float(deal.price.replace(",", ".").replace(" €", "").replace("€", "").strip())
-        shown = target * ease_out((t - 2.6) / 0.9)
+        # counts down from a higher price: reads as "bajada", never shows 0,00
+        shown = target * (1.7 - 0.7 * ease_out((t - 3.4) / 0.8))
         text = f"{shown:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") + " €"
         scale = 1.0
-        if 3.5 <= t < 3.8:
-            scale = 1.0 + 0.06 * math.sin((t - 3.5) / 0.3 * math.pi)
-        size = int(210 * scale)
-        f = font(size, True)
+        if 4.3 <= t < 4.6:
+            scale = 1.0 + 0.06 * math.sin((t - 4.3) / 0.3 * math.pi)
+        f = font(int(210 * scale), True)
         w = d.textlength(text, font=f)
-        d.text(((W - w) / 2, y + 70), text, font=f, fill=MINT + (int(k * 255),))
-        center(d, deal.when, y + 330, 54, WHITE, max_width=880, alpha=int(k * 255))
-        center(d, deal.kind.upper(), y + 410, 40, MINT, max_width=620, alpha=int(k * 255))
+        d.text(((W - w) / 2, y + 70), text, font=f, fill=MINT + (int(a2 * 255),))
+        center(d, deal.when, y + 330, 54, WHITE, max_width=880, alpha=int(a2 * 255))
+        center(d, deal.kind.upper(), y + 410, 40, MINT, max_width=620, alpha=int(a2 * 255))
 
-    # --- scene 3: route (6.6 - 9.8 s)
-    if 6.6 <= t < 10.0:
-        k = ease_out((t - 6.6) / 0.5)
-        alpha = int(k * 255)
+    # scene 3 — route (7.4 - 10.2)
+    a3 = fade(t, 7.4, 10.2, fin=0.4, fout=0.3)
+    if a3 > 0:
+        alpha = int(a3 * 255)
         y = 880
         from_code, to_code = deal.route
         f_code = font(104, True)
         w_code = d.textlength("MAD", font=f_code)
         gap = 190
-        total = w_code * 2 + gap
-        left = (W - total) / 2
+        left = (W - (w_code * 2 + gap)) / 2
         d.text((left, y), from_code, font=f_code, fill=WHITE + (alpha,))
         d.text((left + w_code + gap, y), to_code, font=f_code, fill=WHITE + (alpha,))
-        # plane between the codes, drawn (the font has no ✈)
         cx, cy = left + w_code + gap / 2, y + 62
-        size = 38 * ease_out((t - 6.7) / 0.4)
+        size = 38 * ease_out((t - 7.5) / 0.4)
         d.polygon(
             [(cx + size, cy), (cx - size * 0.30, cy - size * 0.55), (cx - size * 0.02, cy),
              (cx - size * 0.30, cy + size * 0.55)],
@@ -134,21 +141,25 @@ def frame_at(t: float, deal: Deal, base: Image.Image) -> Image.Image:
         )
         d.line([(cx - size * 0.75, cy), (cx - size * 0.35, cy)], fill=MINT + (alpha,), width=8)
 
-    # --- scene 4: CTA (9.4 - 12 s)
-    if t >= 9.4:
-        k = ease_out((t - 9.4) / 0.55)
-        center(d, "Cada día en el canal", 1180, 56, WHITE, max_width=860, alpha=int(k * 255))
-        center(d, "@alabaja", 1270, 96, MINT, max_width=820, alpha=int(k * 255))
-        center(d, "t.me/alabaja", 1410, 74, (203, 213, 225), max_width=780, alpha=int(k * 255))
+    # scene 4 — CTA (10.2 - 12.0)
+    a4 = fade(t, 10.2, 12.0, fin=0.45, fout=0.0)
+    if a4 > 0:
+        alpha = int(a4 * 255)
+        center(d, "Cada día en el canal", 1150, 56, WHITE, max_width=860, alpha=alpha)
+        center(d, "@alabaja", 1240, 100, MINT, max_width=820, alpha=alpha)
+        center(d, "t.me/alabaja", 1390, 76, (203, 213, 225), max_width=780, alpha=alpha)
         center(d, "precios vistos hoy · sujetos a disponibilidad", 1690, 34, (148, 163, 184),
-               max_width=940, alpha=int(k * 230))
+               max_width=940, alpha=int(a4 * 230))
 
     out = Image.alpha_composite(img, layer).convert("RGB")
-    # bottom gradient for safe area + subtle vignette
     shade = Image.new("L", (W, H), 0)
     sd = ImageDraw.Draw(shade)
     sd.rectangle([0, H - 420, W, H], fill=70)
-    out = Image.composite(Image.new("RGB", (W, H), (6, 10, 18)), out, shade.filter(__import__("PIL.ImageFilter", fromlist=["GaussianBlur"]).GaussianBlur(90)))
+    from PIL import ImageFilter
+
+    out = Image.composite(
+        Image.new("RGB", (W, H), (6, 10, 18)), out, shade.filter(ImageFilter.GaussianBlur(90))
+    )
     return out
 
 
