@@ -125,10 +125,12 @@ Unknown keys are a hard error, with a suggestion: `maxprice` → *"did you mean 
 | Name | Key | Coverage | Status |
 |---|---|---|---|
 | `ryanair` | none | Live Ryanair fares: **every day of the month** for a known route, cheapest-50 for "anywhere" | Live, exercised in CI fixtures |
-| `travelpayouts` | `TRAVELPAYOUTS_TOKEN` | Cached fares, all airlines (Aviasales) | Live, needs a free token |
+| `travelpayouts` | `TRAVELPAYOUTS_TOKEN` | Cached fares, all airlines, also "anywhere" | Free token, 300 req/min, data 2–7 days old |
 | `amadeus` | `AMADEUS_CLIENT_ID`, `AMADEUS_CLIENT_SECRET` | Amadeus Self-Service offers | Legacy: signups closed in July 2026, kept for existing keys |
 
 Adding a provider is one file and one registry line — see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#adding-a-provider).
+
+**What Travelpayouts data is (and isn't).** It is Aviasales' own cache of fares its users found in the last few days (2–7 day TTL), for any airline, plus the agency that found them — the `gate` field (`Kiwi.com`, `Clickavia`, `Tickets`…), which the alert shows as "vía Kiwi.com". It is **not** Skyscanner's or Kiwi's inventory: those are separate metasearch engines with partner-only APIs. "Anywhere" works, but only near-term (roughly the next weeks), because that is all the cache holds; for a future month pick a destination or let Ryanair handle it. Token: `travelpayouts.com` → profile → API token.
 
 ## Notifications
 
@@ -249,7 +251,7 @@ src/flightwatch/
   notify.py         plain-text rendering (EN/ES), chunking, channel fan-out
   providers/        ryanair.py, travelpayouts.py, amadeus.py, base.py
   bot/              Telegram bot: api.py, flow.py, storage.py, airports.py, app.py
-tests/              175 tests, fixtures captured from the real API, fake Telegram server
+tests/              181 tests, fixtures captured from the real API, fake Telegram server
 docs/ARCHITECTURE.md
 ```
 
@@ -266,7 +268,7 @@ Most of that 29 MB is the CPython interpreter itself. Requests are sequential on
 ## Development
 
 ```bash
-python -m unittest discover -s tests -t . -v   # 175 tests, no dependencies
+python -m unittest discover -s tests -t . -v   # 181 tests, no dependencies
 ruff check .                                   # lint
 ruff format --check .
 ```

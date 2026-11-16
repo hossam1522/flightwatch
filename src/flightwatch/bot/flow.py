@@ -225,7 +225,9 @@ def apply_callback(draft: Draft, data: str) -> tuple[Draft, str | None]:
     return draft, "Ese botón ya no aplica. Usa /new para empezar de cero."
 
 
-def to_watch(draft: Draft, *, today: date | None = None) -> Watch:
+def to_watch(
+    draft: Draft, *, today: date | None = None, providers: tuple[str, ...] = ("ryanair",)
+) -> Watch:
     """Build the real watch. Raises ``ValueError`` if the draft is incomplete."""
     today = today or date.today()
     if not draft.origin or not draft.month:
@@ -245,7 +247,7 @@ def to_watch(draft: Draft, *, today: date | None = None) -> Watch:
         currency="EUR",
         round_trip=draft.round_trip,
         trip_days=draft.trip_days,
-        providers=("ryanair",),
+        providers=tuple(providers),
         market="es-es",
         # Two offers per search is plenty in a chat; more feels like spam.
         max_alerts=2,

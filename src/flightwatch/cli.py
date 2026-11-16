@@ -424,6 +424,7 @@ def _alert_dict(alert: Alert) -> dict[str, Any]:
         "airline": fare.airline,
         "flight_number": fare.flight_number,
         "booking_url": fare.booking_url,
+        "gate": fare.gate,
         "previous_price": str(alert.previous_price) if alert.previous_price else None,
         "human": render_alert(alert),
     }

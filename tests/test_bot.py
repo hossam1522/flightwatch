@@ -123,6 +123,18 @@ class BotTest(unittest.TestCase):
         self.assertEqual(watch.max_price, Decimal("45.00"))
         self.assertIn("guardada", self.fake.last_text().lower())
 
+    def test_new_watch_uses_travelpayouts_when_its_token_is_configured(self) -> None:
+        self.bot.env["TRAVELPAYOUTS_TOKEN"] = "token"
+        self.say("/new")
+        self.say("madrid")
+        self.say("roma")
+        self.say("marzo")
+        self.say("45")
+        self.tap("f:trip:one")
+        self.tap("save")
+        watch = self.bot.store.watches(CHAT)[0].watch
+        self.assertEqual(watch.providers, ("ryanair", "travelpayouts"))
+
     def test_anywhere_and_no_budget(self) -> None:
         self.say("/new")
         self.say("malaga")

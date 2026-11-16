@@ -58,6 +58,7 @@ class Fare:
     flight_number: str | None = None
     departure_time: str | None = None
     booking_url: str | None = None
+    gate: str | None = None  # where the cached fare was found (e.g. "Kiwi.com")
 
     @property
     def trip_days(self) -> int | None:

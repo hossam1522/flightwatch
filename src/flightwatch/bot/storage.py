@@ -213,6 +213,14 @@ class BotStore:
             return watches[index - 1]
         return None
 
+    def update_watch(self, chat_id: int, watch_id: str, watch: Watch) -> bool:
+        with self._db() as db:
+            cursor = db.execute(
+                "UPDATE watches SET spec = ? WHERE chat_id = ? AND watch_id = ?",
+                (json.dumps(_to_spec(watch), ensure_ascii=False), chat_id, watch_id),
+            )
+            return cursor.rowcount > 0
+
     def set_active(self, chat_id: int, watch_id: str, active: bool) -> bool:
         with self._db() as db:
             cursor = db.execute(

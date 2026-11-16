@@ -10,6 +10,7 @@ Sin dependencias. Sin scraping de HTML. Sin clave de API para empezar. Gratis en
 
 - **Cero dependencias**: `tomllib`, `sqlite3`, `urllib`, `argparse`. Nada que instalar ni que se rompa.
 - **Sin clave para empezar**: el proveedor de Ryanair usa el mismo JSON público que su web. Travelpayouts (token gratis) es el opcional que merece la pena; Amadeus cerró el alta self-service en julio de 2026.
+- **Datos de Travelpayouts**: es la caché de Aviasales (precios encontrados por sus usuarios en los últimos 2-7 días), de todas las aerolíneas, con la agencia que los encontró en el campo `gate` (Kiwi.com, Clickavia, Tickets…). **No** es el inventario de Skyscanner ni de Kiwi. "Donde sea" funciona, pero solo a corto plazo.
 - **Se acuerda de todo**: precios y avisos en SQLite, así que te dice *"mínimo de los últimos 21 días"*, no lo mismo seis veces al día.
 - **Calendario completo**: para una ruta concreta pide a Ryanair **todos los días del mes** (28 tarifas), no las cuatro que devuelve el endpoint de "mejores". "Cualquier día de febrero por menos de 50 €" ve febrero entero.
 - **Gratis 24/7**: un workflow de GitHub Actions, estado cacheado entre ejecuciones, avisos por Telegram, ntfy, Discord o webhook.
@@ -170,6 +171,6 @@ Códigos de salida: `0` todo bien, `1` error, `2` hay avisos (útil en scripts).
 - Los precios son **por persona**, tal y como los da el proveedor. Sin conversión de divisa ni equipaje.
 - No reserva: cada aviso lleva un enlace a Google Flights.
 - El endpoint de Ryanair es público pero no documentado; úsalo con cabeza (cada horas, no cada segundo) y para uso personal.
-- Tests: `python -m unittest discover -s tests -t . -v` (175 tests, sin red).
+- Tests: `python -m unittest discover -s tests -t . -v` (181 tests, sin red).
 
 Licencia MIT.

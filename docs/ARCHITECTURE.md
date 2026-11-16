@@ -156,6 +156,23 @@ So a watch with an explicit destination costs one request per month of the windo
 
 Round-trip totals from the calendar are **reconstructed**: for each outbound day, pair the cheapest return whose date is inside `trip_days`. The fares are real, the pair may not be the single cheapest bookable combination Ryanair would assemble — the alert links to Google Flights so the user confirms the actual pair. That trade-off is deliberate: full date coverage beats an exact price nobody can see anyway.
 
+## Travelpayouts: what the cache actually contains
+
+| Query | Endpoint | Returns |
+|---|---|---|
+| known route, month | `/v2/prices/month-matrix` | one cached price per day of that month, with `gate` (the agency) |
+| known route, fallback | `/v1/prices/cheap` | the classic cheap list when the matrix is empty |
+| "anywhere" | `/v1/city-directions` | cheapest fare to ~30 destinations |
+| "anywhere", fallback | `/v2/prices/latest` | last 100 cached fares from that origin (a couple of weeks) |
+
+Three rules the provider enforces:
+
+- **Trip style.** A one-way watch only accepts rows without a return date, and a round-trip watch only accepts pairs. Aviasales caches mostly round trips; showing a round-trip total to somebody watching a one-way would be a lie.
+- **Requested code wins.** The API answers with the *city* code (`ROM` when you ask for `FCO`). The fare keeps the airport the user asked for, so `Watch.allows()` still matches; the city code is only informational.
+- **Near-term only for "anywhere".** Both anywhere endpoints serve upcoming cached fares, so an anywhere watch for a distant month gets nothing from this provider — Ryanair's windowed search covers that case. The provider pre-filters by the watch window to avoid returning noise.
+
+Rate limit is 300 requests/minute per token (`X-Rate-Limit`, `X-Rate-Limit-Reset: 60`); a run with a handful of watches uses one to six.
+
 ## The Telegram bot
 
 `flightwatch bot` is a second front-end over the same engine — not a fork of it. It adds three modules and reuses everything else.
@@ -188,7 +205,7 @@ Splitting per chat means the watch name rendered in an alert is the human name (
 
 ## Testing strategy
 
-175 tests, no network, no fixtures that drift:
+181 tests, no network, no fixtures that drift:
 
 | Layer | How it is tested |
 |---|---|
@@ -221,6 +238,7 @@ The three Ryanair fixtures are captured from the live endpoint, which is what ke
 
 - Amadeus takes fixed dates, so `amadeus` samples the window (`SAMPLE_DATES = 3`) instead of enumerating days. Budget the free quota accordingly.
 - Amadeus closed Self-Service signups in July 2026; the provider still works with existing keys but is no longer a way in for new setups. Travelpayouts is the free path.
+- Travelpayouts serves cached prices (2–7 days old) and only upcoming dates for "anywhere"; it complements Ryanair's live windowed calendar, it does not replace it.
 - Travelpayouts serves cached prices; fine for watching, not for last-minute decisions.
 - No currency conversion: if a provider cannot quote in the watch currency, its fares are dropped.
 - The Ryanair endpoint is undocumented. When it changes, only `providers/ryanair.py` needs to change — that is the point of the provider boundary.

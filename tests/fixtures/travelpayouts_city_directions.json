@@ -1,0 +1,39 @@
+{
+ "success": true,
+ "currency": "eur",
+ "data": {
+  "MOW": {
+   "origin": "MAD",
+   "destination": "MOW",
+   "airline": "W4",
+   "departure_at": "2027-01-19T13:00:00+01:00",
+   "return_at": "2027-01-27T03:10:00+03:00",
+   "expires_at": "2026-11-16T11:04:56Z",
+   "price": 402,
+   "flight_number": 6460,
+   "transfers": 2
+  },
+  "DUS": {
+   "origin": "MAD",
+   "destination": "DUS",
+   "airline": "FR",
+   "departure_at": "2026-11-23T06:15:00+01:00",
+   "return_at": "2026-11-25T08:15:00+01:00",
+   "expires_at": "2026-11-16T11:04:56Z",
+   "price": 186,
+   "flight_number": 3876,
+   "transfers": 1
+  },
+  "PAR": {
+   "origin": "MAD",
+   "destination": "PAR",
+   "airline": "FR",
+   "departure_at": "2026-12-12T14:10:00+01:00",
+   "return_at": "2026-12-13T06:10:00+01:00",
+   "expires_at": "2026-11-16T11:04:56Z",
+   "price": 81,
+   "flight_number": 5444,
+   "transfers": 0
+  }
+ }
+}

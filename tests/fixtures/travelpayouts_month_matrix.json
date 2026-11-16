@@ -1,0 +1,81 @@
+{
+ "success": true,
+ "currency": "eur",
+ "data": [
+  {
+   "depart_date": "2027-02-01",
+   "origin": "MAD",
+   "destination": "ROM",
+   "gate": "Kiwi.com",
+   "return_date": "",
+   "found_at": "2026-11-16T08:54:50Z",
+   "trip_class": 0,
+   "value": 24,
+   "number_of_changes": 0,
+   "duration": 150,
+   "distance": 1331,
+   "show_to_affiliates": true,
+   "actual": true
+  },
+  {
+   "depart_date": "2027-02-15",
+   "origin": "MAD",
+   "destination": "ROM",
+   "gate": "Kiwi.com",
+   "return_date": "",
+   "found_at": "2026-11-10T18:20:52Z",
+   "trip_class": 0,
+   "value": 29,
+   "number_of_changes": 0,
+   "duration": 150,
+   "distance": 1331,
+   "show_to_affiliates": true,
+   "actual": true
+  },
+  {
+   "depart_date": "2027-02-16",
+   "origin": "MAD",
+   "destination": "ROM",
+   "gate": "",
+   "return_date": "",
+   "found_at": "2026-11-16T00:00:00Z",
+   "trip_class": 0,
+   "value": 29,
+   "number_of_changes": 0,
+   "duration": 0,
+   "distance": 0,
+   "show_to_affiliates": true,
+   "actual": true
+  },
+  {
+   "depart_date": "2027-02-17",
+   "origin": "MAD",
+   "destination": "ROM",
+   "gate": "",
+   "return_date": "",
+   "found_at": "2026-11-16T00:00:00Z",
+   "trip_class": 0,
+   "value": 29,
+   "number_of_changes": 0,
+   "duration": 0,
+   "distance": 0,
+   "show_to_affiliates": true,
+   "actual": true
+  },
+  {
+   "depart_date": "2027-02-18",
+   "origin": "MAD",
+   "destination": "ROM",
+   "gate": "Kiwi.com",
+   "return_date": "",
+   "found_at": "2026-11-15T17:50:26Z",
+   "trip_class": 0,
+   "value": 29,
+   "number_of_changes": 0,
+   "duration": 145,
+   "distance": 1331,
+   "show_to_affiliates": true,
+   "actual": true
+  }
+ ]
+}

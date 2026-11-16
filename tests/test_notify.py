@@ -140,6 +140,11 @@ class SpanishRenderTest(unittest.TestCase):
         self.assertIn("Baja 25% desde €40.00", text)
         self.assertIn("dom 10 ene 2027", text)
 
+    def test_gate_is_shown_when_the_provider_knows_it(self) -> None:
+        alert = make_alert(fare=make_fare(gate="Kiwi.com"))
+        self.assertIn("🛒 vía Kiwi.com", render_alert(alert, lang="es"))
+        self.assertIn("🛒 via Kiwi.com", render_alert(alert))
+
     def test_unknown_language_falls_back_to_english(self) -> None:
         self.assertEqual(render_alert(make_alert(), lang="fr"), render_alert(make_alert()))
 

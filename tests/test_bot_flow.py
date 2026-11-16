@@ -155,6 +155,12 @@ class ConversationTest(unittest.TestCase):
         labels = [row[0][0] for row in flow.keyboard(state, today=self.today)]
         self.assertEqual(labels, ["nov 2026", "dic 2026", "ene 2027"])
 
+    def test_providers_can_be_chosen_when_saving(self) -> None:
+        watch = flow.to_watch(
+            self.complete(), today=self.today, providers=("ryanair", "travelpayouts")
+        )
+        self.assertEqual(watch.providers, ("ryanair", "travelpayouts"))
+
     def test_requires_price_and_trip_before_saving(self) -> None:
         state, _ = flow.apply_text(draft(), "Madrid", today=self.today)
         with self.assertRaises(ValueError):

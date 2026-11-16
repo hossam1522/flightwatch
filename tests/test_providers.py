@@ -180,28 +180,76 @@ class RyanairTest(unittest.TestCase):
 
 
 class TravelpayoutsTest(unittest.TestCase):
+    def provider(self) -> TravelpayoutsProvider:
+        return TravelpayoutsProvider(env={"TRAVELPAYOUTS_TOKEN": "t"})
+
     def test_needs_a_token(self) -> None:
         with self.assertRaises(ProviderError) as ctx:
             TravelpayoutsProvider(env={}).search(make_watch())
         self.assertIn("TRAVELPAYOUTS_TOKEN", str(ctx.exception))
 
-    def test_needs_explicit_destinations(self) -> None:
-        provider = TravelpayoutsProvider(env={"TRAVELPAYOUTS_TOKEN": "t"})
-        with self.assertRaises(ProviderError) as ctx:
-            provider.search(make_watch(destinations=()))
-        self.assertIn("anywhere", str(ctx.exception))
+    def test_known_route_uses_the_month_matrix(self) -> None:
+        watch = make_watch(round_trip=False)
+        payload = fixture("travelpayouts_month_matrix.json")
+        with patch("flightwatch.net.get_json", return_value=payload) as mocked:
+            fares = self.provider().search(watch)
+        self.assertIn("/v2/prices/month-matrix", mocked.call_args.args[0])
+        self.assertEqual(mocked.call_args.kwargs["params"]["month"], "2027-02-01")
+        self.assertEqual(len(fares), len(payload["data"]))
+        # The API answers with the city code (ROM); we keep the airport asked for.
+        self.assertEqual(fares[0].destination, "FCO")
+        self.assertEqual(fares[0].price, Decimal("24.00"))
+        self.assertEqual(fares[0].gate, "Kiwi.com")
+        self.assertIsNone(fares[0].return_date)
 
-    def test_parses_cached_fares(self) -> None:
-        provider = TravelpayoutsProvider(env={"TRAVELPAYOUTS_TOKEN": "t"})
-        watch = make_watch()
-        with patch("flightwatch.net.get_json", return_value=fixture("travelpayouts_cheap.json")):
-            fares = provider.search(watch)
-        self.assertEqual(len(fares), 2)
-        cheapest = min(fares, key=lambda fare: fare.price)
-        self.assertEqual(cheapest.price, Decimal("38"))
-        self.assertEqual(cheapest.departure, date(2027, 2, 11))
-        self.assertEqual(cheapest.return_date, date(2027, 2, 15))
-        self.assertEqual(cheapest.airline, "FR")
+    def test_round_trip_watch_ignores_one_way_rows(self) -> None:
+        watch = make_watch(round_trip=True, trip_days=(3, 5))
+        payload = fixture("travelpayouts_month_matrix.json")  # every row is one-way
+        with patch("flightwatch.net.get_json", return_value=payload):
+            self.assertEqual(self.provider().search(watch), [])
+
+    def test_anywhere_uses_city_directions(self) -> None:
+        watch = make_watch(
+            destinations=(),
+            round_trip=True,
+            trip_days=(3, 5),
+            date_from=date(2026, 11, 1),
+            date_to=date(2027, 3, 31),
+        )
+        payload = fixture("travelpayouts_city_directions.json")
+        with patch("flightwatch.net.get_json", return_value=payload) as mocked:
+            fares = self.provider().search(watch)
+        self.assertIn("/v1/city-directions", mocked.call_args.args[0])
+        self.assertTrue(fares)
+        self.assertEqual([fare.price for fare in fares], sorted(fare.price for fare in fares))
+        self.assertTrue(all(fare.return_date for fare in fares))
+        self.assertTrue(all(fare.destination != "MAD" for fare in fares))
+
+    def test_one_way_watch_ignores_round_trip_city_directions(self) -> None:
+        watch = make_watch(
+            destinations=(),
+            round_trip=False,
+            date_from=date(2026, 11, 1),
+            date_to=date(2027, 3, 31),
+        )
+        payload = fixture("travelpayouts_city_directions.json")
+        with patch("flightwatch.net.get_json", return_value=payload):
+            self.assertEqual(self.provider().search(watch), [])
+
+    def test_empty_matrix_falls_back_to_the_cheap_endpoint(self) -> None:
+        watch = make_watch(round_trip=True, trip_days=(3, 5))
+        empty = {"success": True, "currency": "eur", "data": []}
+        cheap = fixture("travelpayouts_cheap.json")
+        responses = iter([empty, cheap])
+
+        def fake(url: str, params: dict | None = None, **kwargs: object) -> dict:
+            return next(responses)
+
+        with patch("flightwatch.net.get_json", side_effect=fake) as mocked:
+            fares = self.provider().search(watch)
+        self.assertEqual(mocked.call_count, 2)
+        self.assertTrue(fares)
+        self.assertTrue(all(fare.return_date for fare in fares))
 
     def test_months_cover_the_window_and_are_capped(self) -> None:
         months = _months(date(2027, 1, 15), date(2027, 3, 2))

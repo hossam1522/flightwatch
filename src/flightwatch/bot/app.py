@@ -287,7 +287,7 @@ class Bot:
             self._say(chat_id, "No hay nada que guardar. /new para empezar.")
             return
         try:
-            watch = flow.to_watch(draft)
+            watch = flow.to_watch(draft, providers=self._providers())
         except ValueError:
             self._say(chat_id, "Me falta algún dato. Empecemos otra vez: /new.")
             return
@@ -307,6 +307,12 @@ class Bot:
             ],
             html=True,
         )
+
+    def _providers(self) -> tuple[str, ...]:
+        """Ryanair always; Travelpayouts joins in as soon as its token exists."""
+        if self.env.get("TRAVELPAYOUTS_TOKEN"):
+            return ("ryanair", "travelpayouts")
+        return ("ryanair",)
 
     # -- watch management --------------------------------------------------
     def _list(self, chat_id: int) -> None:
