@@ -74,3 +74,20 @@ class TelegramAPITest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SilentMessageTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.fake = FakeTelegram().start()
+        self.addCleanup(self.fake.stop)
+        self.api = TelegramAPI("123:TEST", base=self.fake.base_url)
+
+    def test_silent_sets_disable_notification(self) -> None:
+        self.api.send_message(42, "chollo a las 4:00", silent=True)
+        self.assertTrue(self.fake.messages[-1]["silent"])
+        self.api.send_message(42, "chollo de día")
+        self.assertFalse(self.fake.messages[-1]["silent"])
+
+
+if __name__ == "__main__":
+    unittest.main()
