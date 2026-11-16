@@ -227,7 +227,11 @@ class Bot:
         text = (message.get("text") or "").strip()
         if text.startswith("/"):
             command, _, argument = text.partition(" ")
-            self._command(chat_id, command.split("@")[0].lower(), argument.strip())
+            argument = argument.strip()
+            if command.split("@")[0].lower() == "/start" and argument:
+                # Deep link: t.me/AlaBajaBot?start=tiktok → referral source.
+                self.store.touch_user(chat_id, source=argument.split()[0])
+            self._command(chat_id, command.split("@")[0].lower(), argument)
             return
         draft = self.drafts.get(chat_id)
         if draft is None:
@@ -422,6 +426,23 @@ class Bot:
         with Store(database) as store:
             return store.best_by_watch()
 
+    def _stats(self, chat_id: int) -> None:
+        admin = self.env.get("ADMIN_CHAT_ID", "").strip()
+        if not admin or str(chat_id) != admin:
+            self._say(chat_id, "Ese comando es solo para el administrador del bot.")
+            return
+        counts = self.store.counts()
+        lines = [
+            "<b>Números del bot</b>",
+            f"· Usuarios: {counts['users']}",
+            f"· Alertas activas: {counts['watches']}",
+            "",
+            "<b>De dónde vienen</b>",
+        ]
+        for source, amount in self.store.sources():
+            lines.append(f"· {source}: {amount}")
+        self._say(chat_id, "\n".join(lines), html=True)
+
     def _status(self, chat_id: int) -> None:
         watches = self.store.watches(chat_id)
         active = [stored for stored in watches if stored.active]
@@ -492,6 +513,8 @@ class Bot:
                 self._say(chat_id, "No había nada a medias.")
             else:
                 self._say(chat_id, "Cancelado.")
+        elif command == "/stats":
+            self._stats(chat_id)
         elif command == "/status":
             self._status(chat_id)
         elif command == "/interval":

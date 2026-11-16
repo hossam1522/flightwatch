@@ -83,6 +83,26 @@ class BotTest(unittest.TestCase):
         self.assertIn("nav:new", self.fake.buttons())
         self.assertTrue(self.fake.messages[-1]["html"])
 
+    def test_start_payload_records_the_referral_source(self) -> None:
+        self.say("/start tiktok")
+        self.assertEqual(self.bot.store.sources(), [("tiktok", 1)])
+
+    def test_the_first_source_wins(self) -> None:
+        self.say("/start canal")
+        self.say("/start tiktok")
+        self.assertEqual(self.bot.store.sources(), [("canal", 1)])
+
+    def test_stats_is_admin_only(self) -> None:
+        self.say("/stats")
+        self.assertIn("solo para el administrador", self.fake.last_text())
+
+        self.bot.env["ADMIN_CHAT_ID"] = str(CHAT)
+        self.say("/start instagram")
+        self.say("/stats")
+        text = self.fake.last_text()
+        self.assertIn("Números del bot", text)
+        self.assertIn("instagram: 1", text)
+
     def test_help_lists_commands(self) -> None:
         self.say("/help")
         self.assertIn("/new", self.fake.last_text())

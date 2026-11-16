@@ -229,7 +229,7 @@ Splitting per chat means the watch name rendered in an alert is the human name (
 
 ## Testing strategy
 
-205 tests, no network, no fixtures that drift:
+208 tests, no network, no fixtures that drift:
 
 | Layer | How it is tested |
 |---|---|

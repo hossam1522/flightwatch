@@ -70,6 +70,10 @@ class BotStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._db() as db:
             db.executescript(SCHEMA)
+            # Older databases predate the `source` column used for referral stats.
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(users)")}
+            if "source" not in columns:
+                db.execute("ALTER TABLE users ADD COLUMN source TEXT")
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -84,16 +88,23 @@ class BotStore:
 
     # -- users -------------------------------------------------------------
     def touch_user(
-        self, chat_id: int, *, username: str | None = None, first_name: str | None = None
+        self,
+        chat_id: int,
+        *,
+        username: str | None = None,
+        first_name: str | None = None,
+        source: str | None = None,
     ) -> None:
         now = utcnow().isoformat(timespec="seconds")
+        clean = (source or "").strip().lower()[:32] or None
         with self._db() as db:
             db.execute(
-                "INSERT INTO users (chat_id, username, first_name, created_at, last_seen_at)"
-                " VALUES (?, ?, ?, ?, ?)"
+                "INSERT INTO users (chat_id, username, first_name, created_at, last_seen_at,"
+                " source) VALUES (?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT(chat_id) DO UPDATE SET username = excluded.username,"
-                " first_name = excluded.first_name, last_seen_at = excluded.last_seen_at",
-                (chat_id, username, first_name, now, now),
+                " first_name = excluded.first_name, last_seen_at = excluded.last_seen_at,"
+                " source = COALESCE(users.source, excluded.source)",
+                (chat_id, username, first_name, now, now, clean),
             )
 
     def chats(self) -> list[int]:
@@ -247,6 +258,15 @@ class BotStore:
         directory = self.path.parent / "chats"
         directory.mkdir(parents=True, exist_ok=True)
         return directory / f"{chat_id}.sqlite3"
+
+    def sources(self) -> list[tuple[str, int]]:
+        """Users grouped by where they came from (`/start <source>`), biggest first."""
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT COALESCE(source, 'directo') AS source, COUNT(*) AS n"
+                " FROM users GROUP BY COALESCE(source, 'directo') ORDER BY n DESC"
+            ).fetchall()
+        return [(str(row["source"]), int(row["n"])) for row in rows]
 
     def counts(self) -> dict[str, int]:
         with self._db() as db:

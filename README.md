@@ -197,6 +197,7 @@ What a user sees:
 | `/check` | Run every active watch right now |
 | `/status` | Interval, active alerts, which providers are ready, last check, best price seen |
 | `/borrar` | Delete your alerts, price history and registration |
+| `/stats` | Admin only: users, active alerts and where they came from |
 | `/interval 60` | How often that chat is checked (30–1440 min) |
 | `/cancel`, `/help` | Stop a half-finished flow, or see the command list |
 
@@ -244,6 +245,8 @@ export TRAVELPAYOUTS_SUBID=canal       # so channel clicks are reported separate
 flightwatch publish --dry-run          # print today's digest
 flightwatch publish                    # post it
 ```
+
+Promote with a tracked deep link: `t.me/AlaBajaBot?start=tiktok` stores the source on the user, and `/stats` (only for `ADMIN_CHAT_ID`) shows users per source, so you know which placement actually works.
 
 The bot process publishes on its own once `CHANNEL_ID` exists (no cron needed). Every deal carries an attributed link (`marker.subid`), anything posted in the last 7 days is not repeated, and each post ends with "precios vistos hoy, sujetos a disponibilidad".
 
@@ -305,7 +308,7 @@ src/flightwatch/
   publisher.py      daily channel digest: collect, dedupe, render, post
   providers/        ryanair.py, travelpayouts.py, amadeus.py, base.py
   bot/              Telegram bot: api.py, flow.py, storage.py, airports.py, app.py
-tests/              205 tests, fixtures captured from the real API, fake Telegram server
+tests/              208 tests, fixtures captured from the real API, fake Telegram server
 docs/ARCHITECTURE.md
 ```
 
@@ -322,7 +325,7 @@ Most of that 29 MB is the CPython interpreter itself. Requests are sequential on
 ## Development
 
 ```bash
-python -m unittest discover -s tests -t . -v   # 205 tests, no dependencies
+python -m unittest discover -s tests -t . -v   # 208 tests, no dependencies
 ruff check .                                   # lint
 ruff format --check .
 ```
