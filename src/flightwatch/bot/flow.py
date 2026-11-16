@@ -119,6 +119,8 @@ class Draft:
     # A month is the default window; a week or a date range narrows it.
     day_from: date | None = None
     day_to: date | None = None
+    cal_month: str | None = None  # month shown in the calendar picker
+    cal_start: date | None = None  # first day picked there
     weekdays: tuple[int, ...] | None = None
 
     @property
@@ -153,7 +155,19 @@ def prompt(draft: Draft) -> str:
         return (
             f"Destino: <b>{where}</b> ✅\n\n"
             "¿Para qué mes?\n"
-            "Escríbelo (<b>2027-03</b>, <b>marzo</b>, <b>próximo mes</b>) o elige uno:"
+            "Vale cualquiera de estas formas: <b>marzo</b> · <b>marzo 2027</b> · "
+            "<b>2027-03</b> · <b>03/2027</b> · <b>próximo mes</b>.\n"
+            "O pulsa un mes, o <b>📅 Calendario</b> para marcar los días exactos."
+        )
+    if draft.step == "calendar":
+        if draft.cal_start:
+            return (
+                f"Inicio: <b>{draft.cal_start:%d/%m/%Y}</b>\n"
+                "Ahora el último día del viaje (o pulsa el mismo día)."
+            )
+        return (
+            "📅 <b>¿Qué días?</b>\n"
+            "Pulsa el primer día y luego el último. Las flechas cambian de mes."
         )
     if draft.step == "window":
         return (
@@ -199,10 +213,18 @@ def keyboard(draft: Draft, *, today: date | None = None) -> list[list[tuple[str,
     if draft.step == "month":
         today = today or date.today()
         rows = []
-        for offset in range(3):
+        for offset in range(4):
             year, month = _shift_month(today.year, today.month, offset)
-            rows.append([(f"{MONTHS[month - 1]} {year}", f"f:month:{year:04d}-{month:02d}")])
+            label = f"{MONTHS[month - 1]} {year}"
+            if rows and len(rows[-1]) < 2:
+                rows[-1].append((label, f"f:month:{year:04d}-{month:02d}"))
+            else:
+                rows.append([(label, f"f:month:{year:04d}-{month:02d}")])
+        rows.append([("📅 Calendario", "f:cal:open")])
         return rows
+
+    if draft.step == "calendar":
+        return _calendar_keyboard(draft, today or date.today())
     if draft.step == "window":
         return [
             [("🗓 Todo el mes", "f:win:all")],
@@ -463,6 +485,15 @@ def apply_callback(draft: Draft, data: str) -> tuple[Draft, str | None]:
             else:
                 _set_destination(draft, code, format_airport(code))
         return draft, None
+
+    if data == "cal:open" and draft.step == "month":
+        draft.cal_month = draft.month or date.today().strftime("%Y-%m")
+        draft.cal_start = None
+        draft.step = "calendar"
+        return draft, None
+
+    if data.startswith("cal:") and draft.step == "calendar":
+        return _calendar_callback(draft, data.removeprefix("cal:"))
 
     if data.startswith("win:") and draft.step == "window":
         option = data.split(":", 1)[1]
@@ -727,6 +758,75 @@ def _resolve(text: str) -> tuple[str | None, str | None]:
     if result is None:
         return None, None
     return result
+
+
+BLANK = (" ", "f:cal:noop")
+
+
+def _calendar_keyboard(draft: Draft, today: date) -> list[list[tuple[str, str]]]:
+    """A month grid: header, weekday initials, days, and a footer."""
+    month = draft.cal_month or today.strftime("%Y-%m")
+    year, number = (int(part) for part in month.split("-"))
+    prev_year, prev_month = _shift_month(year, number, -1)
+    next_year, next_month = _shift_month(year, number, 1)
+    rows: list[list[tuple[str, str]]] = [
+        [
+            ("◀️", f"f:cal:nav:{prev_year:04d}-{prev_month:02d}"),
+            (month_label(month), "f:cal:noop"),
+            ("▶️", f"f:cal:nav:{next_year:04d}-{next_month:02d}"),
+        ],
+        [(initial, "f:cal:noop") for initial in ("L", "M", "X", "J", "V", "S", "D")],
+    ]
+    week: list[tuple[str, str]] = [BLANK] * date(year, number, 1).weekday()
+    for day in range(1, calendar.monthrange(year, number)[1] + 1):
+        current = date(year, number, day)
+        if current < today:
+            week.append((f"·{day}", "f:cal:noop"))
+        elif draft.cal_start == current:
+            week.append((f"▶{day}", f"f:cal:d:{current.isoformat()}"))
+        else:
+            week.append((str(day), f"f:cal:d:{current.isoformat()}"))
+        if len(week) == 7:
+            rows.append(week)
+            week = []
+    if week:
+        rows.append(week + [BLANK] * (7 - len(week)))
+    footer: list[tuple[str, str]] = [("🗓 Todo el mes", f"f:cal:month:{month}")]
+    if draft.cal_start:
+        footer.insert(0, ("↩️ Empezar de nuevo", "f:cal:reset"))
+    rows.append(footer)
+    return rows
+
+
+def _calendar_callback(draft: Draft, action: str) -> tuple[Draft, str | None]:
+    today = date.today()
+    if action == "noop":
+        return draft, None
+    if action.startswith("nav:"):
+        draft.cal_month = action.split(":", 1)[1]
+        return draft, None
+    if action == "reset":
+        draft.cal_start = None
+        return draft, None
+    if action.startswith("month:"):
+        month = action.split(":", 1)[1]
+        draft.month = month
+        draft.day_from, draft.day_to = _month_bounds(month)
+        draft.cal_start, draft.step = None, "weekdays"
+        return draft, None
+    if action.startswith("d:"):
+        picked = date.fromisoformat(action.split(":", 1)[1])
+        if picked < today:
+            return draft, "Ese día ya pasó. Elige uno de hoy en adelante."
+        if draft.cal_start is None:
+            draft.cal_start = picked
+            draft.month = f"{picked.year:04d}-{picked.month:02d}"
+            return draft, None
+        start, end = sorted((draft.cal_start, picked))
+        draft.day_from, draft.day_to = start, end
+        draft.month = f"{start.year:04d}-{start.month:02d}"
+        draft.cal_start, draft.step = None, "weekdays"
+    return draft, None
 
 
 def _month_bounds(month: str) -> tuple[date, date]:

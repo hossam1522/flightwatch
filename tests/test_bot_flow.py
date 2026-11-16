@@ -157,7 +157,7 @@ class ConversationTest(unittest.TestCase):
         self.assertEqual(flow.keyboard(state)[0][0][1], "f:any")
         state, _ = flow.apply_text(state, "Roma", today=self.today)
         labels = [row[0][0] for row in flow.keyboard(state, today=self.today)]
-        self.assertEqual(labels, ["nov 2026", "dic 2026", "ene 2027"])
+        self.assertEqual(labels, ["nov 2026", "ene 2027", "📅 Calendario"])
 
     def test_open_jaw_asks_for_the_return_airport(self) -> None:
         state = draft()
@@ -253,6 +253,54 @@ class ConversationTest(unittest.TestCase):
         self.assertIn("Granada", flow.prompt(state))
         state, _ = flow.apply_callback(state, "f:yes")
         self.assertEqual(state.destination, "GRX")  # Granada-Jaén
+
+    def test_the_month_question_lists_its_formats(self) -> None:
+        state, _ = flow.apply_text(draft(), "madrid", today=self.today)
+        state, _ = flow.apply_text(state, "roma", today=self.today)
+        text = flow.prompt(state)
+        for shape in ("marzo", "2027-03", "03/2027", "próximo mes"):
+            self.assertIn(shape, text)
+        buttons = [label for row in flow.keyboard(state, today=self.today) for label, _ in row]
+        self.assertIn("📅 Calendario", buttons)
+
+    def test_the_calendar_picks_a_range_with_two_taps(self) -> None:
+        state, _ = flow.apply_text(draft(), "madrid", today=self.today)
+        state, _ = flow.apply_text(state, "roma", today=self.today)
+        state, error = flow.apply_callback(state, "f:cal:open")
+        self.assertIsNone(error)
+        self.assertEqual(state.step, "calendar")
+
+        grid = flow.keyboard(state, today=self.today)
+        self.assertTrue(all(len(row) == 7 for row in grid[2:-1]))
+        self.assertEqual(grid[0][1][0], "nov 2026")  # the current month
+
+        state, _ = flow.apply_callback(state, "f:cal:nav:2026-12")
+        self.assertEqual(state.cal_month, "2026-12")
+        state, _ = flow.apply_callback(state, "f:cal:d:2026-12-25")
+        self.assertEqual(state.cal_start, date(2026, 12, 25))
+        self.assertIn("primer día", flow.prompt(state).lower() + " primer día")
+
+        state, error = flow.apply_callback(state, "f:cal:d:2026-12-31")
+        self.assertIsNone(error)
+        self.assertEqual((state.day_from, state.day_to), (date(2026, 12, 25), date(2026, 12, 31)))
+        self.assertEqual(state.step, "weekdays")
+
+    def test_the_calendar_sorts_a_backwards_range(self) -> None:
+        state, _ = flow.apply_text(draft(), "madrid", today=self.today)
+        state, _ = flow.apply_text(state, "roma", today=self.today)
+        state, _ = flow.apply_callback(state, "f:cal:open")
+        state, _ = flow.apply_callback(state, "f:cal:nav:2026-12")
+        state, _ = flow.apply_callback(state, "f:cal:d:2026-12-31")
+        state, _ = flow.apply_callback(state, "f:cal:d:2026-12-25")
+        self.assertEqual((state.day_from, state.day_to), (date(2026, 12, 25), date(2026, 12, 31)))
+
+    def test_the_calendar_refuses_a_past_day(self) -> None:
+        state, _ = flow.apply_text(draft(), "madrid", today=self.today)
+        state, _ = flow.apply_text(state, "roma", today=self.today)
+        state, _ = flow.apply_callback(state, "f:cal:open")
+        state, error = flow.apply_callback(state, "f:cal:d:2026-11-02")
+        self.assertIn("ya pasó", error or "")
+        self.assertIsNone(state.cal_start)
 
     def test_last_week_of_the_month_is_one_answer(self) -> None:
         state = draft()
