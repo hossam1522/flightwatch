@@ -3,8 +3,10 @@
 Amadeus mixes airlines, so it is the closest thing here to a real metasearch
 result set. Two caveats worth knowing before you point it at a watch:
 
-* It needs a free account: https://developers.amadeus.com — set
-  ``AMADEUS_CLIENT_ID`` and ``AMADEUS_CLIENT_SECRET``.
+* It needs an Amadeus account — set ``AMADEUS_CLIENT_ID`` and
+  ``AMADEUS_CLIENT_SECRET``. Self-Service signups closed in July 2026, so for a
+  new setup use Travelpayouts instead; this provider is kept for keys that
+  already exist.
 * Its API takes fixed dates, not ranges. This provider therefore samples up to
   ``SAMPLE_DATES`` departure dates across the watch window instead of asking for
   every day, which keeps the free monthly quota usable.
@@ -37,7 +39,7 @@ MAX_OFFERS = 10
 class AmadeusProvider(Provider):
     name: ClassVar[str] = "amadeus"
     summary: ClassVar[str] = (
-        "Amadeus Self-Service offers, all airlines (free API key; samples the window)."
+        "Legacy: Amadeus closed Self-Service signups in July 2026; works with existing keys."
     )
     env_vars: ClassVar[tuple[str, ...]] = ("AMADEUS_CLIENT_ID", "AMADEUS_CLIENT_SECRET")
     requires_destination: ClassVar[bool] = True

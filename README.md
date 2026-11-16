@@ -16,7 +16,7 @@ Zero dependencies. No scraping. No API key needed to start. Runs for free on Git
 Most of them want a subscription, an account, or your email. This one is a few thousand lines of standard-library Python you can read in an afternoon, run on a cron, and point at any provider you like.
 
 - **No dependencies.** `tomllib`, `sqlite3`, `urllib`, `argparse`. Nothing to `pip install`, nothing to break.
-- **No key to get started.** The Ryanair provider calls the same public JSON endpoint their own website uses. Add Travelpayouts or Amadeus when you want more airlines.
+- **No key to get started.** The Ryanair provider calls the same public JSON endpoint their own website uses. Add Travelpayouts (free token) when you want more airlines.
 - **It remembers.** Fares and alerts live in SQLite, so you get *"lowest price in 21 days"*, not the same fare six times a day.
 - **Runs free.** One GitHub Actions workflow, state cached between runs, alerts over Telegram/ntfy/Discord/webhook.
 - **Or run it as a Telegram bot.** `flightwatch bot` gives every user a private chat: create alerts with buttons, `/interval` to choose how often, alerts pushed to the chat. Self-hosted, one process, no web server.
@@ -126,7 +126,7 @@ Unknown keys are a hard error, with a suggestion: `maxprice` → *"did you mean 
 |---|---|---|---|
 | `ryanair` | none | Live Ryanair fares: **every day of the month** for a known route, cheapest-50 for "anywhere" | Live, exercised in CI fixtures |
 | `travelpayouts` | `TRAVELPAYOUTS_TOKEN` | Cached fares, all airlines (Aviasales) | Live, needs a free token |
-| `amadeus` | `AMADEUS_CLIENT_ID`, `AMADEUS_CLIENT_SECRET` | Amadeus Self-Service offers, all airlines | Implemented and unit-tested; live use needs a free account |
+| `amadeus` | `AMADEUS_CLIENT_ID`, `AMADEUS_CLIENT_SECRET` | Amadeus Self-Service offers | Legacy: signups closed in July 2026, kept for existing keys |
 
 Adding a provider is one file and one registry line — see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#adding-a-provider).
 

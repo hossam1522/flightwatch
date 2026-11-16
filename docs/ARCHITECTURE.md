@@ -220,6 +220,7 @@ The three Ryanair fixtures are captured from the live endpoint, which is what ke
 ## Known limitations
 
 - Amadeus takes fixed dates, so `amadeus` samples the window (`SAMPLE_DATES = 3`) instead of enumerating days. Budget the free quota accordingly.
+- Amadeus closed Self-Service signups in July 2026; the provider still works with existing keys but is no longer a way in for new setups. Travelpayouts is the free path.
 - Travelpayouts serves cached prices; fine for watching, not for last-minute decisions.
 - No currency conversion: if a provider cannot quote in the watch currency, its fares are dropped.
 - The Ryanair endpoint is undocumented. When it changes, only `providers/ryanair.py` needs to change — that is the point of the provider boundary.

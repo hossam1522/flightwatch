@@ -9,7 +9,7 @@ Sin dependencias. Sin scraping de HTML. Sin clave de API para empezar. Gratis en
 ## Por qué
 
 - **Cero dependencias**: `tomllib`, `sqlite3`, `urllib`, `argparse`. Nada que instalar ni que se rompa.
-- **Sin clave para empezar**: el proveedor de Ryanair usa el mismo JSON público que su web. Travelpayouts y Amadeus son opcionales.
+- **Sin clave para empezar**: el proveedor de Ryanair usa el mismo JSON público que su web. Travelpayouts (token gratis) es el opcional que merece la pena; Amadeus cerró el alta self-service en julio de 2026.
 - **Se acuerda de todo**: precios y avisos en SQLite, así que te dice *"mínimo de los últimos 21 días"*, no lo mismo seis veces al día.
 - **Calendario completo**: para una ruta concreta pide a Ryanair **todos los días del mes** (28 tarifas), no las cuatro que devuelve el endpoint de "mejores". "Cualquier día de febrero por menos de 50 €" ve febrero entero.
 - **Gratis 24/7**: un workflow de GitHub Actions, estado cacheado entre ejecuciones, avisos por Telegram, ntfy, Discord o webhook.
