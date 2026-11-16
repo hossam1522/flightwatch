@@ -114,7 +114,7 @@ class ConversationTest(unittest.TestCase):
         self.assertTrue(watch.name.endswith("· abr 2027"))
 
     def test_unknown_airport_keeps_the_step(self) -> None:
-        state, error = flow.apply_text(draft(), "Atlantis", today=self.today)
+        state, error = flow.apply_text(draft(), "Qwerty", today=self.today)
         self.assertEqual(state.step, "origin")
         self.assertIn("No conozco", error or "")
 
@@ -203,6 +203,27 @@ class ConversationTest(unittest.TestCase):
         self.assertIsNone(error)
         self.assertEqual(state.origin, "LHR")
         self.assertEqual(state.step, "destination")
+
+    def test_a_typo_still_finds_malaga(self) -> None:
+        state, error = flow.apply_text(draft(), "Magala", today=self.today)
+        self.assertIsNone(error)
+        self.assertEqual(state.origin, "AGP")
+        self.assertEqual(state.step, "destination")
+
+    def test_three_letters_never_become_a_fake_code(self) -> None:
+        state, error = flow.apply_text(draft(), "Mal", today=self.today)
+        self.assertIsNone(error)
+        self.assertEqual(state.step, "choose")
+        codes = [code for code, _ in state.options]
+        self.assertEqual(codes[0], "AGP")  # Málaga, not the airport "MAL"
+        self.assertTrue(codes[-1] == "MAL")
+        self.assertIn("sin verificar", state.options[-1][1])
+
+    def test_a_city_without_airport_maps_to_its_nearest(self) -> None:
+        state, _ = flow.apply_text(draft(), "madrid", today=self.today)
+        state, error = flow.apply_text(state, "Jaén", today=self.today)
+        self.assertIsNone(error)
+        self.assertEqual(state.destination, "GRX")  # Granada-Jaén
 
     def test_a_country_name_can_be_typed_in_short(self) -> None:
         state = draft()

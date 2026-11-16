@@ -214,7 +214,7 @@ class BotTest(unittest.TestCase):
 
     def test_unknown_airport_keeps_asking(self) -> None:
         self.say("/new")
-        self.say("Atlantis")
+        self.say("Qwerty")
         self.assertIn("No conozco", self.fake.last_text())
         self.say("madrid")
         self.assertIn("dónde", self.fake.last_text().lower())

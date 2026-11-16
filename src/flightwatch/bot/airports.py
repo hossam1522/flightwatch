@@ -7,6 +7,7 @@ Unknown input still falls back to accepting a raw IATA code.
 
 from __future__ import annotations
 
+import difflib
 import unicodedata
 
 # code: (city, airport)
@@ -302,6 +303,8 @@ _ALIASES = {
     "atenas": "ATH",
     "atenas grecia": "ATH",
     "estambul": "IST",
+    "jaen": "GRX",
+    "granada": "GRX",
 }
 
 
@@ -330,7 +333,7 @@ def _build_index() -> None:
 _build_index()
 
 
-def resolve_airport(text: str, *, prefix: bool = True) -> tuple[str, str] | None:
+def resolve_airport(text: str, *, prefix: bool = True, raw: bool = True) -> tuple[str, str] | None:
     """Return ``(IATA, "City (Airport)")`` for a code, city or airport name.
 
     With ``prefix=False`` only an exact city, airport or code matches, which is what
@@ -346,16 +349,66 @@ def resolve_airport(text: str, *, prefix: bool = True) -> tuple[str, str] | None
             if key.startswith(query):
                 code = candidate
                 break
-    if code is None:
+    if code is None and raw:
         upper = text.strip().upper()
         if len(upper) == 3 and upper.isalpha():
             return upper, upper
-        return None
+    return None if code is None else (code, format_airport(code))
     return code, format_airport(code)
+
+
+def _alias_hits(query: str) -> list[str]:
+    hits: list[str] = []
+    for alias, code in _ALIASES.items():
+        key = _fold(alias)
+        if (key.startswith(query) or query in key) and code not in hits:
+            hits.append(code)
+    return hits
+
+
+def _fuzzy_cities(query: str, *, limit: int) -> list[str]:
+    """Typo tolerance that survives transpositions ("Magala" → Málaga).
+
+    Plain edit distance ranks "manila" and "malaga" the same for "magala", so the
+    score also compares the letters sorted: a swapped pair still matches. Results
+    more than 0.08 below the best are noise, and a city name maps to every airport
+    that serves it (all six Londons).
+    """
+    best: dict[str, float] = {}
+    for city, _airport in _AIRPORTS.values():
+        city_key = _fold(city)
+        direct = difflib.SequenceMatcher(None, query, city_key).ratio()
+        anagram = difflib.SequenceMatcher(None, sorted(query), sorted(city_key)).ratio()
+        score = max(direct, anagram * 0.95)
+        if score > best.get(city_key, 0.0):
+            best[city_key] = score
+    if len(query) < 4:
+        return []
+    ranked = sorted(best.items(), key=lambda item: item[1], reverse=True)
+    if not ranked or ranked[0][1] < 0.78:
+        return []
+    floor = ranked[0][1] - 0.08
+    names = [name for name, score in ranked[:limit] if score >= floor]
+    return [
+        code
+        for name in names
+        for code, (city, _airport) in _AIRPORTS.items()
+        if _fold(city) == name
+    ]
 
 
 def search_airports(text: str, *, limit: int = 8) -> list[tuple[str, str]]:
     """Ranked matches for a partial query: exact city first, then prefixes, then substrings."""
+    return [(code, label) for code, label, _kind in rank_airports(text, limit=limit)]
+
+
+def rank_airports(text: str, *, limit: int = 8) -> list[tuple[str, str, str]]:
+    """Same as :func:`search_airports` but tags each hit as exact/prefix/alias/fuzzy.
+
+    The chat wants the distinction: a prefix hit ("Mal" → Málaga) deserves to be
+    offered alone, while a fuzzy hit ("Magala") is a guess and must not compete
+    with real matches.
+    """
     query = _fold(text)
     if len(query) < 2:
         return []
@@ -372,12 +425,19 @@ def search_airports(text: str, *, limit: int = 8) -> list[tuple[str, str]]:
             prefix.append(code)
         elif query in city_key or (airport_key and query in airport_key):
             substring.append(code)
-    ranked = exact + prefix + substring
+    ranked = [(code, "exact") for code in exact]
+    ranked += [(code, "prefix") for code in prefix]
+    ranked += [(code, "prefix") for code in substring]
+    if not ranked:
+        ranked = [(code, "alias") for code in _alias_hits(query)]
+        ranked += [(code, "fuzzy") for code in _fuzzy_cities(query, limit=3)]
     seen: list[str] = []
-    for code in ranked:
+    out: list[tuple[str, str, str]] = []
+    for code, kind in ranked:
         if code not in seen:
             seen.append(code)
-    return [(code, f"{format_airport(code)} · {code}") for code in seen[:limit]]
+            out.append((code, f"{format_airport(code)} · {code}", kind))
+    return out[:limit]
 
 
 def format_airport(code: str) -> str:

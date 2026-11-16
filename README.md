@@ -214,7 +214,7 @@ What a user sees:
 
 ```
 /new
-  ¿Desde qué aeropuerto sales?           → Madrid   (or España, or "londr" → buttons)
+  ¿Desde qué aeropuerto sales?           → Madrid   (or España; "Magala" → Málaga, "Mal" → buttons)
   ¿A dónde vamos?                        → Roma   (or Italia, or «Donde sea»)
   ¿Para qué mes?                         → marzo  (or pick from buttons)
   ¿Presupuesto máximo por persona?       → 45
@@ -341,7 +341,7 @@ src/flightwatch/
   publisher.py      daily channel digest: collect, dedupe, render, post
   providers/        ryanair.py, travelpayouts.py, amadeus.py, base.py
   bot/              Telegram bot: api.py, flow.py, storage.py, airports.py, app.py
-tests/              232 tests, fixtures captured from the real API, fake Telegram server
+tests/              235 tests, fixtures captured from the real API, fake Telegram server
 docs/ARCHITECTURE.md
 ```
 
@@ -358,7 +358,7 @@ Most of that 29 MB is the CPython interpreter itself. Requests are sequential on
 ## Development
 
 ```bash
-python -m unittest discover -s tests -t . -v   # 232 tests, no dependencies
+python -m unittest discover -s tests -t . -v   # 235 tests, no dependencies
 ruff check .                                   # lint
 ruff format --check .
 ```

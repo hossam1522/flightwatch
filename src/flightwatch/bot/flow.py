@@ -22,7 +22,7 @@ from ..countries import (
     search_countries,
 )
 from ..models import Watch
-from .airports import format_airport, resolve_airport, search_airports
+from .airports import format_airport, rank_airports, resolve_airport, search_airports
 
 MONTHS = (
     "ene",
@@ -288,6 +288,10 @@ def apply_text(draft: Draft, text: str, *, today: date | None = None) -> tuple[D
     if draft.step == "return_city":
         code, label = _resolve(raw)
         if code is None:
+            options = search_airports(raw, limit=1)
+            if options:
+                code, label = options[0]
+        if code is None:
             return (
                 draft,
                 "No conozco ese aeropuerto. Prueba con la ciudad (Milán) o el código (MXP).",
@@ -482,10 +486,20 @@ def parse_price(text: str) -> tuple[Decimal | None, str | None]:
 
 
 def _place_options(text: str) -> tuple[tuple[str, str], ...]:
-    """Countries first (a whole country is a big win), then the airports that match."""
+    """Buttons for an inexact answer: countries, then real matches, then guesses.
+
+    A bare 3-letter code that is not in the table is offered last and labelled
+    unchecked, so "Mal" never becomes the airport MAL behind the user's back.
+    """
     countries = search_countries(text, limit=2)
-    airports = search_airports(text, limit=8 - len(countries))
-    return tuple(countries + airports)
+    ranked = rank_airports(text, limit=8)
+    strong = [(code, label) for code, label, kind in ranked if kind in {"exact", "prefix"}]
+    weak = [(code, label) for code, label, kind in ranked if kind in {"alias", "fuzzy"}]
+    options = list(countries) if countries and not strong else list(countries) + (strong or weak)
+    upper = text.strip().upper()
+    if len(upper) == 3 and upper.isalpha() and all(code != upper for code, _label in options):
+        options.append((upper, f"{upper} · código sin verificar"))
+    return tuple(options[:8])
 
 
 def _set_origin(draft: Draft, code: str, label: str) -> None:
@@ -515,7 +529,7 @@ def _set_country_destination(draft: Draft, country: str) -> None:
 
 
 def _resolve(text: str) -> tuple[str | None, str | None]:
-    result = resolve_airport(text, prefix=False)
+    result = resolve_airport(text, prefix=False, raw=False)
     if result is None:
         return None, None
     return result
