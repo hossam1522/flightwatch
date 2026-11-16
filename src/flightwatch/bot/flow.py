@@ -22,7 +22,13 @@ from ..countries import (
     search_countries,
 )
 from ..models import Watch
-from .airports import format_airport, rank_airports, resolve_airport, search_airports
+from .airports import (
+    alias_is_guess,
+    format_airport,
+    rank_airports,
+    resolve_airport,
+    search_airports,
+)
 
 MONTHS = (
     "ene",
@@ -106,6 +112,9 @@ class Draft:
     options: tuple[tuple[str, str], ...] = ()
     choose_target: str | None = None
     query: str | None = None
+    # "confirm": we guessed a place (typo, unchecked code) and want a yes/no.
+    pending_code: str | None = None
+    pending_label: str | None = None
 
     @property
     def anywhere(self) -> bool:
@@ -130,13 +139,21 @@ def prompt(draft: Draft) -> str:
         )
     if draft.step == "destination":
         return (
+            f"Salida: <b>{draft.origin_label or draft.origin}</b> ✅\n\n"
             "¿A dónde vamos?\nUna ciudad o código (<b>Roma</b>, <b>FCO</b>), un país "
             "(<b>Italia</b>) o pulsa «Donde sea». Con media palabra te enseño opciones."
         )
     if draft.step == "month":
+        where = draft.destination_label or "donde sea"
         return (
+            f"Destino: <b>{where}</b> ✅\n\n"
             "¿Para qué mes?\n"
             "Escríbelo (<b>2027-03</b>, <b>marzo</b>, <b>próximo mes</b>) o elige uno:"
+        )
+    if draft.step == "confirm_place":
+        return (
+            f"¿Es <b>{draft.pending_label}</b> ({draft.pending_code})?\n"
+            f"Escribiste «{draft.query}», así que prefiero confirmarlo antes de seguir."
         )
     if draft.step == "budget":
         return (
@@ -175,6 +192,9 @@ def keyboard(draft: Draft, *, today: date | None = None) -> list[list[tuple[str,
             [("3-5 noches", "f:trip:3-5")],
             [("6-8 noches", "f:trip:6-8")],
         ]
+    if draft.step == "confirm_place":
+        return [[("✅ Sí, es esa", "f:yes")], [("🔍 No, busco otra", "f:no")]]
+
     if draft.step == "choose":
         rows = [[(label, f"f:pick:{code}")] for code, label in draft.options]
         rows.append([("✏️ Otra búsqueda", "f:again")])
@@ -206,6 +226,8 @@ def apply_text(draft: Draft, text: str, *, today: date | None = None) -> tuple[D
     if draft.step == "origin":
         code, label = _resolve(raw)
         if code is not None:
+            if alias_is_guess(raw, code):
+                return _ask_to_confirm(draft, "origin", code, raw), None
             _set_origin(draft, code, label)
             return draft, None
         country = country_code(raw)
@@ -215,6 +237,8 @@ def apply_text(draft: Draft, text: str, *, today: date | None = None) -> tuple[D
         options = _place_options(raw)
         if len(options) == 1:
             code, label = options[0]
+            if _is_guess(_ranked_kind(raw, code)):
+                return _ask_to_confirm(draft, "origin", code, raw), None
             if code in COUNTRIES:
                 _set_country_origin(draft, code)
             else:
@@ -240,10 +264,14 @@ def apply_text(draft: Draft, text: str, *, today: date | None = None) -> tuple[D
             _set_country_destination(draft, country)
             return draft, None
         code, label = _resolve(raw)
+        if code is not None and alias_is_guess(raw, code):
+            return _ask_to_confirm(draft, "destination", code, raw), None
         if code is None:
             options = _place_options(raw)
             if len(options) == 1:
                 picked, _ = options[0]
+                if _is_guess(_ranked_kind(raw, picked)):
+                    return _ask_to_confirm(draft, "destination", picked, raw), None
                 if picked in COUNTRIES:
                     _set_country_destination(draft, picked)
                     return draft, None
@@ -345,6 +373,25 @@ def apply_callback(draft: Draft, data: str) -> tuple[Draft, str | None]:
                 return draft, "Ese es el aeropuerto de salida. Elige otro destino."
             else:
                 _set_destination(draft, code, format_airport(code))
+        return draft, None
+
+    if data in {"yes", "no"} and draft.step == "confirm_place":
+        target = draft.choose_target or "origin"
+        code, label = draft.pending_code, draft.pending_label
+        draft.pending_code, draft.pending_label, draft.query = None, None, None
+        if data == "no":
+            draft.step = target
+            return draft, None
+        if target == "origin":
+            if code in COUNTRIES:
+                _set_country_origin(draft, code)
+            else:
+                _set_origin(draft, code or "", label or "")
+        else:
+            if code in COUNTRIES:
+                _set_country_destination(draft, code)
+            else:
+                _set_destination(draft, code or "", label or "")
         return draft, None
 
     if data == "again" and draft.step == "choose":
@@ -484,6 +531,28 @@ def parse_price(text: str) -> tuple[Decimal | None, str | None]:
     if amount > 10000:
         return None, "Ese presupuesto es altísimo; escribe un número por debajo de 10000."
     return amount.quantize(Decimal("0.01")), None
+
+
+def _ranked_kind(text: str, code: str) -> str:
+    for candidate, _label, kind in rank_airports(text, limit=8):
+        if candidate == code:
+            return kind
+    if len(text.strip()) == 3:
+        return "raw"
+    return "exact"
+
+
+def _is_guess(kind: str) -> bool:
+    """Fuzzy hits and unchecked codes need a yes/no; exact, prefix and alias do not."""
+    return kind in {"fuzzy", "raw", "alias"}
+
+
+def _ask_to_confirm(draft: Draft, target: str, code: str, raw: str) -> Draft:
+    draft.step, draft.choose_target, draft.query = "confirm_place", target, raw
+    draft.pending_code = code
+    draft.pending_label = format_airport(code) if code not in COUNTRIES else country_name(code)
+    draft.options = ()
+    return draft
 
 
 def _place_options(text: str) -> tuple[tuple[str, str], ...]:

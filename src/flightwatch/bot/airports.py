@@ -402,6 +402,19 @@ def search_airports(text: str, *, limit: int = 8) -> list[tuple[str, str]]:
     return [(code, label) for code, label, _kind in rank_airports(text, limit=limit)]
 
 
+def alias_is_guess(text: str, code: str) -> bool:
+    """Is this match an alias that names a different place? "Jaén" → Granada, yes.
+
+    "Roma" → Roma is just a synonym; "Jaén" → Granada-Jaén is a leap worth a button.
+    """
+    key = _fold(text)
+    codes = {candidate for alias, candidate in _ALIASES.items() if _fold(alias) == key}
+    if code.upper() not in codes:
+        return False
+    city = _fold(_AIRPORTS.get(code.upper(), ("", ""))[0])
+    return not (city.startswith(key) or key in city)
+
+
 def rank_airports(text: str, *, limit: int = 8) -> list[tuple[str, str, str]]:
     """Same as :func:`search_airports` but tags each hit as exact/prefix/alias/fuzzy.
 

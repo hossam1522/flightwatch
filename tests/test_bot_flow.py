@@ -204,18 +204,35 @@ class ConversationTest(unittest.TestCase):
         self.assertEqual(state.origin, "LHR")
         self.assertEqual(state.step, "destination")
 
-    def test_a_typo_still_finds_malaga(self) -> None:
+    def test_a_typo_is_offered_for_confirmation(self) -> None:
         state, error = flow.apply_text(draft(), "Magala", today=self.today)
+        self.assertIsNone(error)
+        self.assertEqual(state.step, "confirm_place")
+        self.assertIn("¿Es <b>Málaga", flow.prompt(state))
+        self.assertEqual(
+            [row[0][0] for row in flow.keyboard(state)], ["✅ Sí, es esa", "🔍 No, busco otra"]
+        )
+
+        state, error = flow.apply_callback(state, "f:no")
+        self.assertEqual(state.step, "origin")
+
+        state, _ = flow.apply_text(state, "Magala", today=self.today)
+        state, error = flow.apply_callback(state, "f:yes")
         self.assertIsNone(error)
         self.assertEqual(state.origin, "AGP")
         self.assertEqual(state.step, "destination")
+        self.assertIn("Salida: <b>Málaga", flow.prompt(state))
 
     def test_a_typo_works_as_destination_too(self) -> None:
         state, _ = flow.apply_text(draft(), "madrid", today=self.today)
         state, error = flow.apply_text(state, "Magala", today=self.today)
         self.assertIsNone(error)
+        self.assertEqual(state.step, "confirm_place")
+        state, error = flow.apply_callback(state, "f:yes")
+        self.assertIsNone(error)
         self.assertEqual(state.destination, "AGP")
         self.assertEqual(state.step, "month")
+        self.assertIn("Destino: <b>Málaga", flow.prompt(state))
 
     def test_three_letters_never_become_a_fake_code(self) -> None:
         state, error = flow.apply_text(draft(), "Mal", today=self.today)
@@ -230,7 +247,15 @@ class ConversationTest(unittest.TestCase):
         state, _ = flow.apply_text(draft(), "madrid", today=self.today)
         state, error = flow.apply_text(state, "Jaén", today=self.today)
         self.assertIsNone(error)
+        self.assertEqual(state.step, "confirm_place")  # an alias is still a guess
+        self.assertIn("Granada", flow.prompt(state))
+        state, _ = flow.apply_callback(state, "f:yes")
         self.assertEqual(state.destination, "GRX")  # Granada-Jaén
+
+    def test_an_exact_city_needs_no_confirmation(self) -> None:
+        state, _ = flow.apply_text(draft(), "Madrid", today=self.today)
+        self.assertEqual(state.step, "destination")
+        self.assertIn("Salida: <b>Madrid", flow.prompt(state))
 
     def test_a_country_name_can_be_typed_in_short(self) -> None:
         state = draft()

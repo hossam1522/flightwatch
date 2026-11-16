@@ -191,8 +191,10 @@ Airports missing from the curated table simply never match a country filter.
 `resolve_airport(prefix=False)` is exact on purpose: guessing "lond" → LHR silently hides Gatwick
 and Luton. When the text is not exact, `search_airports`/`search_countries` rank city, airport name
 and code matches, and the flow parks in a `choose` step whose keyboard carries `f:pick:<code>`.
-One match is accepted automatically, several become buttons, nothing becomes the old "no conozco
-ese aeropuerto" question. The options live in the draft's memory only, so they are a short-lived
+One exact/prefix match is accepted automatically, several become buttons, and a *guess* (fuzzy hit,
+curated alias such as Jaén → Granada-Jaén, or an unchecked three-letter code) always asks for a yes/no
+in a `confirm_place` step. The next question echoes what was understood ("Salida: Madrid ✅"), so a
+silent misreading cannot survive two messages. The options live in the draft's memory only, so they are a short-lived
 answer, not state that has to survive a restart.
 
 ## Classic corridors
@@ -265,7 +267,7 @@ Splitting per chat means the watch name rendered in an alert is the human name (
 
 ## Testing strategy
 
-235 tests, no network, no fixtures that drift:
+237 tests, no network, no fixtures that drift:
 
 | Layer | How it is tested |
 |---|---|
