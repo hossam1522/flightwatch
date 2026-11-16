@@ -26,6 +26,12 @@ jobs:
         run: pip install -e .
       - name: Unit tests
         run: python -m unittest discover -s tests -t . -v
+      - name: Coverage gate
+        if: matrix.python-version == '3.13'
+        run: |
+          pip install coverage
+          coverage run --source=flightwatch -m unittest discover -s tests -t .
+          coverage report
 
   lint:
     name: lint
@@ -41,6 +47,18 @@ jobs:
         run: ruff check .
       - name: Format check
         run: ruff format --check .
+
+  types:
+    name: mypy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -e . mypy
+      - name: Type check
+        run: mypy
 
   smoke:
     name: smoke test the CLI

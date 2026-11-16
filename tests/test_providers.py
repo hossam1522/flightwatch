@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from flightwatch import net
+from flightwatch import net as flightwatch_net
 from flightwatch.providers import PROVIDERS, get
 from flightwatch.providers.amadeus import AmadeusProvider, _sample_dates
 from flightwatch.providers.base import ProviderError, google_flights_url
@@ -412,3 +413,63 @@ class AmadeusTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RecordedFixtureTest(unittest.TestCase):
+    """Recorded provider answers: a change on their side breaks CI, not the bot."""
+
+    FIXTURES = Path(__file__).parent / "fixtures"
+
+    def test_ryanair_round_trip_calendar(self) -> None:
+        import json
+        from datetime import date
+        from unittest.mock import patch
+
+        from flightwatch.providers.ryanair import RyanairProvider
+
+        payload = json.loads((self.FIXTURES / "ryanair_rt_list_recorded.json").read_text())
+        pair = payload["fares"][0]
+        out_day = date.fromisoformat(pair["outbound"]["departureDate"][:10])
+        back_day = date.fromisoformat(pair["inbound"]["departureDate"][:10])
+        nights = (back_day - out_day).days
+        watch = make_watch(
+            origins=("AGP",),
+            destinations=("BUD",),
+            round_trip=True,
+            trip_days=(nights, nights),
+            date_from=out_day,
+            date_to=out_day,
+            max_price=None,
+        )
+        with patch.object(flightwatch_net, "get_json", return_value=payload):
+            fares = RyanairProvider(env={}).search(watch)
+        self.assertTrue(fares)
+        self.assertEqual(fares[0].return_date, back_day)
+        self.assertEqual(fares[0].trip_days, nights)
+        self.assertEqual(fares[0].currency, "EUR")
+
+    def test_travelpayouts_grouped_prices(self) -> None:
+        import json
+        from datetime import date
+        from unittest.mock import patch
+
+        from flightwatch.providers.travelpayouts import TravelpayoutsProvider
+
+        payload = json.loads((self.FIXTURES / "travelpayouts_grouped_recorded.json").read_text())
+        watch = make_watch(
+            origins=("MAD",),
+            destinations=("FCO",),
+            date_from=date(2027, 1, 1),
+            date_to=date(2027, 1, 31),
+            max_price=None,
+        )
+        provider = TravelpayoutsProvider(
+            env={"TRAVELPAYOUTS_TOKEN": "t", "TRAVELPAYOUTS_MARKER": "999"}
+        )
+        with patch.object(flightwatch_net, "get_json", return_value=payload):
+            fares = provider.search(watch)
+        self.assertTrue(fares)
+        for fare in fares:
+            self.assertEqual(fare.provider, "travelpayouts")
+            if fare.booking_url:
+                self.assertIn("marker=999", fare.booking_url)

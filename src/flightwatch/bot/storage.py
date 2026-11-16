@@ -9,8 +9,9 @@ watching the same route never share dedupe state.
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -18,6 +19,8 @@ from decimal import Decimal
 from pathlib import Path
 
 from ..models import Watch
+
+log = logging.getLogger(__name__)
 
 SCHEMA = """
 PRAGMA journal_mode = WAL;
@@ -32,6 +35,17 @@ CREATE TABLE IF NOT EXISTS users (
     interval_minutes INTEGER
 );
 
+CREATE TABLE IF NOT EXISTS shares (
+    token      TEXT PRIMARY KEY,
+    spec       TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS watches (
     chat_id    INTEGER NOT NULL,
     watch_id   TEXT NOT NULL,
@@ -43,6 +57,30 @@ CREATE TABLE IF NOT EXISTS watches (
 """
 
 DEFAULT_INTERVAL_MINUTES = 120
+SCHEMA_VERSION = 2
+
+
+def _version(db: sqlite3.Connection) -> int:
+    row = db.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
+    return int(row["value"]) if row and str(row["value"]).isdigit() else 1
+
+
+def _stamp(db: sqlite3.Connection, version: int) -> None:
+    db.execute(
+        "INSERT INTO meta (key, value) VALUES ('schema_version', ?)"
+        " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (str(version),),
+    )
+
+
+def _migrate_users_source(db: sqlite3.Connection) -> None:
+    """v2: referral source on users, added after the first databases existed."""
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(users)")}
+    if "source" not in columns:
+        db.execute("ALTER TABLE users ADD COLUMN source TEXT")
+
+
+MIGRATIONS: dict[int, Callable[[sqlite3.Connection], None]] = {2: _migrate_users_source}
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,10 +108,12 @@ class BotStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._db() as db:
             db.executescript(SCHEMA)
-            # Older databases predate the `source` column used for referral stats.
-            columns = {row["name"] for row in db.execute("PRAGMA table_info(users)")}
-            if "source" not in columns:
-                db.execute("ALTER TABLE users ADD COLUMN source TEXT")
+            current = _version(db)
+            for version in sorted(MIGRATIONS):
+                if current < version:
+                    log.info("bot schema: migrating to v%s", version)
+                    MIGRATIONS[version](db)
+            _stamp(db, SCHEMA_VERSION)
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -164,6 +204,35 @@ class BotStore:
         return value if value.tzinfo else value.replace(tzinfo=UTC)
 
     # -- watches -----------------------------------------------------------
+    def add_share(self, token: str, watch: Watch) -> None:
+        with self._db() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO shares (token, spec, created_at) VALUES (?, ?, ?)",
+                (token, json.dumps(_to_spec(watch)), utcnow().isoformat(timespec="seconds")),
+            )
+
+    def share(self, token: str) -> Watch | None:
+        with self._db() as db:
+            row = db.execute("SELECT spec FROM shares WHERE token = ?", (token,)).fetchone()
+        return _from_spec(str(row["spec"])) if row else None
+
+    def schema_version(self) -> int:
+        raw = self.get_meta("schema_version")
+        return int(raw) if raw and raw.isdigit() else 1
+
+    def get_meta(self, key: str) -> str | None:
+        with self._db() as db:
+            row = db.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return str(row["value"]) if row else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO meta (key, value) VALUES (?, ?)"
+                " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )
+
     def add_watch(self, chat_id: int, watch: Watch) -> str:
         with self._db() as db:
             rows = db.execute(

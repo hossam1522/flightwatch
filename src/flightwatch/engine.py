@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from . import cache
 from .config import Config
 from .models import Alert, Fare, Watch
 from .notify import DispatchResult, Transport, build_transports, dispatch
@@ -135,6 +136,12 @@ def _collect(watch: Watch, *, env: Mapping[str, str] | None) -> tuple[list[Fare]
     """Ask every provider in the watch; a failing provider is data, not a crash."""
     fares: list[Fare] = []
     errors: list[str] = []
+    # Process env plus whatever the caller passed: the caller wins, but a plain
+    # `run()` still honours CACHE_TTL_SECONDS from the environment.
+    resolved_env = dict(os.environ)
+    if env:
+        resolved_env.update(env)
+    ttl = cache.ttl_from_env(resolved_env)
     commercial = commercial_mode(env)
     for name in watch.providers:
         provider_cls = PROVIDERS.get(name)
@@ -152,7 +159,7 @@ def _collect(watch: Watch, *, env: Mapping[str, str] | None) -> tuple[list[Fare]
             continue
         provider: Provider = provider_cls(env=env)
         try:
-            found = provider.search(watch)
+            found = cache.search(provider, watch, ttl=ttl)
         except Exception as exc:  # noqa: BLE001 - one provider must not kill the run
             errors.append(f"{watch.name}/{name}: {exc}")
             log.warning("%s/%s failed: %s", watch.name, name, exc)

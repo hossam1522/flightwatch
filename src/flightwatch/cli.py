@@ -175,6 +175,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--once", action="store_true", help="run one scheduling pass and exit, without polling"
     )
     bot.set_defaults(handler=cmd_bot)
+
+    health = sub.add_parser(
+        "healthcheck",
+        help="exit 0 when the Telegram token and API answer (for Docker HEALTHCHECK)",
+    )
+    health.add_argument("--api-base", default=None, help="Telegram API base URL")
+    health.set_defaults(handler=cmd_healthcheck)
     return parser
 
 
@@ -372,6 +379,29 @@ def cmd_publish(args: argparse.Namespace) -> int:
     if not args.dry_run:
         print(f"\nenviadas {len(digest.fares)} ofertas a {chat}")
     return EXIT_OK
+
+
+def cmd_healthcheck(args: argparse.Namespace) -> int:
+    """Cheap liveness check: one getMe call, exit code as the answer."""
+    from .bot.api import DEFAULT_BASE, TelegramAPI, TelegramError
+
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    if not token:
+        print("healthcheck: TELEGRAM_BOT_TOKEN is not set")
+        return 2
+    api = TelegramAPI(
+        token, base=args.api_base or os.environ.get("TELEGRAM_API_BASE") or DEFAULT_BASE
+    )
+    try:
+        me = api.get_me()
+    except TelegramError as exc:
+        print(f"healthcheck: Telegram said no: {exc}")
+        return 1
+    except Exception as exc:  # noqa: BLE001 - any failure means "not healthy"
+        print(f"healthcheck: {exc}")
+        return 1
+    print(f"healthcheck: ok @{me.get('username', '?')}")
+    return 0
 
 
 def cmd_bot(args: argparse.Namespace) -> int:

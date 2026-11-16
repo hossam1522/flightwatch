@@ -44,6 +44,26 @@ class CliTest(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     # -- init ---------------------------------------------------------------
+    def test_healthcheck_without_a_token(self) -> None:
+        with patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": ""}, clear=False):
+            code, out, _err = self.run_cli("healthcheck")
+        self.assertEqual(code, 2)
+        self.assertIn("TELEGRAM_BOT_TOKEN", out)
+
+    def test_healthcheck_ok_and_failure(self) -> None:
+        from flightwatch.bot.api import TelegramError
+
+        with patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "123:TEST"}, clear=False):
+            with patch("flightwatch.bot.api.TelegramAPI.get_me", return_value={"username": "x"}):
+                code, out, _err = self.run_cli("healthcheck")
+            self.assertEqual(code, 0)
+            self.assertIn("@x", out)
+
+            with patch("flightwatch.bot.api.TelegramAPI.get_me", side_effect=TelegramError("nope")):
+                code, out, _err = self.run_cli("healthcheck")
+            self.assertEqual(code, 1)
+            self.assertIn("nope", out)
+
     def test_init_writes_a_usable_config(self) -> None:
         target = self.tmp / "new.toml"
         code, out, _ = self.run_cli("init", "-c", str(target))

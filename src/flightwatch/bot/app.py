@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import logging
 import os
+import secrets
 import threading
+import time
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -35,6 +37,7 @@ COMMANDS: list[tuple[str, str]] = [
     ("new", "Nueva alerta de vuelo"),
     ("list", "Mis alertas"),
     ("check", "Buscar ahora"),
+    ("historial", "Precios guardados"),
     ("status", "Estado y proveedores"),
     ("interval", "Cada cuánto avisar"),
     ("cancel", "Cancelar lo que estoy escribiendo"),
@@ -53,22 +56,59 @@ Vigilo vuelos por ti y te escribo aquí cuando aparece una tarifa que encaja con
 
 Sin registro y sin comisiones: te doy el dato y un enlace para reservar donde quieras."""
 
-HELP = """<b>Comandos</b>
-/new — crear una alerta paso a paso
-/list — ver, pausar, buscar o borrar tus alertas
-/check — buscar ahora mismo en todas
+HELP = """<b>Crear</b>
+/new — alerta nueva, en cuatro preguntas
+· Ciudad, código o país: <i>Málaga</i>, <i>AGP</i>, <i>Italia</i>.
+· Con media palabra te enseño opciones; si tengo que adivinar, te lo pregunto.
+· «Donde sea» vigila todos los destinos del proveedor.
+· Fechas: un mes, una semana («última semana de diciembre»), dos días o el calendario 📅.
+· Días de salida: lun-jue, finde, vie-lun… la vuelta la calculo con las noches.
+· Ida y vuelta en triángulo: llegas a Roma y vuelves desde Milán.
+
+<b>Gestionar</b>
+/list — ver, pausar, buscar, editar o borrar
+  · ✏️ Editar cambia precio, fechas o días sin crear otra alerta
+  · /historial 3 — precios guardados y mínimo de la alerta 3
+/check — buscar ahora mismo
 /interval 60 — cada cuántos minutos reviso (30-1440)
 /cancel — cancelar lo que estás escribiendo
 /borrar — borrar tus alertas, historial y registro
-/help — esto
 
 <b>Trucos</b>
-· Puedes escribir la ciudad (<i>Málaga</i>) o el código (<i>AGP</i>).
-· En destino, «Donde sea» busca en todos los destinos del proveedor.
-· Presupuesto: un número, o «sin límite» para que solo te avise de bajadas.
+· Presupuesto: un número, o «sin límite» si solo quieres que te avise de bajadas.
 · Los precios son por persona, ida y vuelta cuando la pides.
+· Si un día no hay nada, sigo mirando: te escribo con el mejor precio visto.
 
-Solo consulto tarifas públicas de Ryanair en vivo. Nada de scraping de HTML."""
+Solo consulto tarifas públicas (Ryanair y Travelpayouts). Nada de scraping de HTML."""
+
+
+def parse_quiet_hours(value: str) -> tuple[int, int] | None:
+    """``"23-8"`` or ``"23:00-08:00"`` → ``(23, 8)``. Windows may wrap midnight."""
+    text = (value or "").strip()
+    if not text:
+        return None
+    left, separator, right = text.partition("-")
+    if not separator:
+        return None
+
+    def hour(part: str) -> int | None:
+        head = part.strip().split(":")[0]
+        return int(head) if head.isdigit() and 0 <= int(head) <= 23 else None
+
+    start, end = hour(left), hour(right)
+    if start is None or end is None or start == end:
+        return None
+    return start, end
+
+
+def quiet_now(window: tuple[int, int] | None, *, now: datetime | None = None) -> bool:
+    if not window:
+        return False
+    start, end = window
+    current = (now or datetime.now()).hour
+    if start < end:
+        return start <= current < end
+    return current >= start or current < end
 
 
 class Bot:
@@ -98,11 +138,18 @@ class Bot:
         self.edits: dict[int, tuple[str, str]] = {}
         self._stop = threading.Event()
         self._scheduler_thread: threading.Thread | None = None
+        self._last_activity = time.monotonic()
+        self._watchdog_thread: threading.Thread | None = None
+        self._stale_seconds = int(self.env.get("WATCHDOG_STALE_SECONDS", "900") or 900)
+        self.quiet = parse_quiet_hours(self.env.get("QUIET_HOURS", ""))
+        self.username: str | None = self.env.get("BOT_USERNAME") or None
+        self._quiet_queue: list[tuple[int, str]] = []
 
     # -- lifecycle ---------------------------------------------------------
     def run(self) -> None:
         """Long-poll forever. Ctrl-C (or :meth:`stop`) ends it."""
         me = self._get_me()
+        self.username = me.get("username") or self.username
         log.info(
             "bot @%s up (interval %s min, %s users)",
             me.get("username", "?"),
@@ -115,6 +162,7 @@ class Bot:
         )
         self._scheduler_thread.start()
         self._start_channel()
+        self._start_watchdog()
 
         offset: int | None = None
         while not self._stop.is_set():
@@ -128,6 +176,7 @@ class Bot:
                 log.exception("unexpected polling error")
                 self._stop.wait(10)
                 continue
+            self._last_activity = time.monotonic()
             if not updates:
                 # Real Telegram blocks for `long_poll` seconds; a proxy that
                 # answers immediately must not turn this into a busy loop.
@@ -143,6 +192,32 @@ class Bot:
     def stop(self) -> None:
         self._stop.set()
 
+    def _start_watchdog(self) -> None:
+        """If polling and the scheduler both go quiet, say so instead of rotting."""
+        admin = self.env.get("ADMIN_CHAT_ID", "").strip()
+        if not admin:
+            return
+        self._watchdog_thread = threading.Thread(
+            target=self._watchdog, name="flightwatch-watchdog", daemon=True
+        )
+        self._watchdog_thread.start()
+
+    def _watchdog(self) -> None:
+        admin = self.env.get("ADMIN_CHAT_ID", "").strip()
+        last_alarm = 0.0
+        while not self._stop.is_set():
+            quiet = time.monotonic() - self._last_activity
+            if quiet > self._stale_seconds and time.monotonic() - last_alarm > 3600:
+                log.error("watchdog: %.0fs without activity", quiet)
+                self._say(
+                    admin,
+                    f"🚨 El bot lleva {int(quiet // 60)} min sin actividad. "
+                    "Revisa el contenedor o el token.",
+                    html=False,
+                )
+                last_alarm = time.monotonic()
+            self._stop.wait(60)
+
     def _start_channel(self) -> None:
         """Daily deals digest, when a public channel is configured."""
         if not publisher.enabled(self.env):
@@ -155,6 +230,7 @@ class Bot:
                 "env": self.env,
                 "hour": int(self.env.get("CHANNEL_HOUR", 9)),
                 "stop": self._stop,
+                "admin_chat": self.env.get("ADMIN_CHAT_ID") or None,
             },
             name="flightwatch-channel",
             daemon=True,
@@ -163,11 +239,36 @@ class Bot:
 
     def _scheduler(self) -> None:
         while not self._stop.is_set():
+            self._last_activity = time.monotonic()
             try:
+                if self.quiet and not quiet_now(self.quiet):
+                    self._flush_quiet_queue()
                 self.run_due_chats()
+                self._maybe_nudge()
             except Exception:  # noqa: BLE001
                 log.exception("scheduled check failed")
             self._stop.wait(60)
+
+    def _deliver(self, chat_id: int, text: str) -> None:
+        """Alerts respect quiet hours; the queue is flushed when they end."""
+        if quiet_now(self.quiet):
+            self._quiet_queue.append((chat_id, text))
+            return
+        self._say(chat_id, text)
+
+    def _flush_quiet_queue(self) -> None:
+        """Send what arrived during the night, once, when the window ends."""
+        pending, self._quiet_queue = self._quiet_queue, []
+        if not pending:
+            return
+        by_chat: dict[int, list[str]] = {}
+        for chat_id, text in pending:
+            by_chat.setdefault(chat_id, []).append(text)
+        for chat_id, messages in by_chat.items():
+            header = f"🌙 <b>Avisos de esta noche</b> ({len(messages)})"
+            self._say(chat_id, header, html=True)
+            for text in messages:
+                self._say(chat_id, text)
 
     def _get_me(self) -> dict[str, Any]:
         try:
@@ -206,7 +307,7 @@ class Bot:
         config = Config(watches=tuple(watches), path=self.data_dir, state_path=database)
         transport = Transport(
             f"telegram:{chat_id}",
-            lambda text: self.api.send_message(chat_id, text),
+            lambda text: self._deliver(chat_id, text),
         )
         try:
             return run_engine(config, store=store, transports=[transport], env=self.env, lang="es")
@@ -396,7 +497,10 @@ class Bot:
                         ("🔍 Buscar ya", f"w:check:{stored.watch_id}"),
                         ("🗑 Borrar", f"w:del:{stored.watch_id}"),
                     ],
-                    [("✏️ Editar", f"w:edit:{stored.watch_id}")],
+                    [
+                        ("✏️ Editar", f"w:edit:{stored.watch_id}"),
+                        ("🔗 Compartir", f"w:share:{stored.watch_id}"),
+                    ],
                 ],
                 html=True,
             )
@@ -479,6 +583,10 @@ class Bot:
             self._say(chat_id, "Esa alerta ya no existe.")
             return
 
+        if action == "share":
+            self._share_link(chat_id, stored)
+            return
+
         if action == "edit":
             self._say(
                 chat_id,
@@ -542,6 +650,170 @@ class Bot:
             self._say(chat_id, "Nada borrado.")
         elif action == "check":
             self._check(chat_id, [stored.watch])
+
+    # -- sharing -----------------------------------------------------------
+    def _clone_share(self, chat_id: int, token: str) -> None:
+        watch = self.store.share(token.strip())
+        if watch is None:
+            self._say(
+                chat_id,
+                "Ese enlace ya no existe. Puedes crear tu alerta en /new.",
+                keyboard=[[("➕ Nueva alerta", "nav:new")]],
+            )
+            return
+        self.store.add_watch(chat_id, watch)
+        self._say(
+            chat_id,
+            f"✅ Te he copiado la alerta <b>{watch.name}</b>\n"
+            "La reviso con tu mismo intervalo y te aviso solo a ti.",
+            keyboard=[[("📋 Mis alertas", "nav:list")]],
+            html=True,
+        )
+
+    def _share_link(self, chat_id: int, stored: Any) -> None:
+        token = secrets.token_urlsafe(6).replace("-", "").replace("_", "")[:10]
+        self.store.add_share(token, stored.watch)
+        username = self.username or (
+            self._get_me().get("username") if self.username is None else None
+        )
+        if not username:
+            self._say(chat_id, "No puedo generar el enlace ahora mismo; inténtalo en un rato.")
+            return
+        link = f"https://t.me/{username}?start=w_{token}"
+        self._say(
+            chat_id,
+            f"🔗 <b>{stored.watch.name}</b>\n"
+            f"<code>{link}</code>\n\n"
+            "Quien lo abra se lleva una copia de la alerta a su chat.",
+            html=True,
+        )
+
+    # -- "still looking" ---------------------------------------------------
+    def _maybe_nudge(self, *, now: datetime | None = None) -> int:
+        """Once a week, tell chats whose alerts never fire that we are still here.
+
+        Silence reads as broken: someone watching 45 € for Christmas sees nothing
+        for weeks and assumes the bot died.
+        """
+        moment = now or datetime.now()
+        if quiet_now(self.quiet, now=moment):
+            return 0
+        sent = 0
+        for chat_id in self.store.chats():
+            watches = self.store.watches(chat_id, active_only=True)
+            if not watches:
+                continue
+            marker = self.store.get_meta(f"nudge:{chat_id}")
+            if marker and moment - datetime.fromisoformat(marker) < timedelta(days=7):
+                continue
+            lines = self._nudge_lines(chat_id, watches, moment)
+            if lines is None:
+                continue
+            self._say(
+                chat_id,
+                "\n".join(lines),
+                keyboard=[[("📋 Mis alertas", "nav:list")]],
+                html=True,
+            )
+            self.store.set_meta(f"nudge:{chat_id}", moment.isoformat(timespec="seconds"))
+            sent += 1
+        return sent
+
+    def _nudge_lines(self, chat_id: int, watches: list[Any], moment: datetime) -> list[str] | None:
+        database = self.store.chat_db(chat_id)
+        if not database.exists():
+            return None
+        with Store(database) as store:
+            stats = store.stats_by_watch()
+            last_alerts = store.last_alert_by_watch()
+        recent = [when for when in last_alerts.values() if moment - when < timedelta(days=7)]
+        if recent:
+            return None
+        rows = [(stored, stats.get(stored.watch.name)) for stored in watches]
+        rows = [(stored, entry) for stored, entry in rows if entry is not None]
+        if not rows:
+            return None
+        lines = ["👀 <b>Sigo mirando</b>"]
+        for stored, entry in rows[:4]:
+            cheapest, seen, _last = entry or (None, 0, None)
+            if cheapest is None:
+                continue
+            lines.append(
+                f"· {stored.watch.name} — {seen} búsquedas, mínimo {flow.fmt_price(cheapest)}"
+            )
+        if len(lines) == 1:
+            return None
+        lines.append(
+            "\nNada ha bajado de tu tope esta semana. Si el tope se quedó corto, "
+            "cámbialo en /list → ✏️ Editar."
+        )
+        return lines
+
+    # -- history -----------------------------------------------------------
+    def _history(self, chat_id: int, argument: str) -> None:
+        watches = self.store.watches(chat_id)
+        if not watches:
+            self._say(
+                chat_id,
+                "Todavía no hay precios guardados: crea una alerta con /new.",
+                keyboard=[[("➕ Nueva alerta", "nav:new")]],
+                html=True,
+            )
+            return
+        if argument.strip().isdigit() and not 1 <= int(argument.strip()) <= len(watches):
+            self._say(chat_id, f"No hay alerta número {int(argument.strip())}. /list para verlas.")
+            return
+        database = self.store.chat_db(chat_id)
+        if not database.exists():
+            self._say(chat_id, "Aún no he consultado ninguna de tus alertas.")
+            return
+        detail_rows = None
+        with Store(database) as store:
+            stats = store.stats_by_watch()
+            if argument.strip().isdigit():
+                index = int(argument.strip())
+                if not 1 <= index <= len(watches):
+                    self._say(chat_id, f"No hay alerta número {index}. /list para verlas.")
+                    return
+                detail_rows = store.history(watches[index - 1].watch.name, limit=12)
+
+        if detail_rows is not None:
+            chosen = watches[int(argument.strip()) - 1]
+            if not detail_rows:
+                self._say(
+                    chat_id, f"Sin precios guardados todavía para <b>{chosen.watch.name}</b>."
+                )
+                return
+            lines = [f"<b>{chosen.watch.name}</b>"]
+            for row in detail_rows:
+                price = Decimal(str(row["price"]))
+                when = datetime.fromisoformat(str(row["seen_at"]))
+                trip = f"{row['departure'][8:10]}/{row['departure'][5:7]}"
+                if row["return_date"]:
+                    trip += f" → {row['return_date'][8:10]}/{row['return_date'][5:7]}"
+                lines.append(
+                    f"· {trip} · {flow.fmt_price(price)} · {row['provider']}"
+                    f" · visto {when:%d/%m %H:%M}"
+                )
+            cheapest = min(Decimal(str(row["price"])) for row in detail_rows)
+            lines.append(f"\n🥇 Mínimo de estas {len(detail_rows)}: {flow.fmt_price(cheapest)}")
+            self._say(chat_id, "\n".join(lines), html=True)
+            return
+
+        lines = ["<b>Precios guardados</b>"]
+        for index, stored in enumerate(watches, start=1):
+            entry = stats.get(stored.watch.name)
+            if entry is None:
+                lines.append(f"{index}. {stored.watch.name} — sin datos aún")
+                continue
+            cheapest, seen, last = entry
+            stamp = f", último {last:%d/%m %H:%M}" if last else ""
+            lines.append(
+                f"{index}. <b>{stored.watch.name}</b>\n"
+                f"   mínimo {flow.fmt_price(cheapest)} · {seen} precios{stamp}"
+            )
+        lines.append("\n/historial 1 para el detalle de la primera.")
+        self._say(chat_id, "\n".join(lines), html=True)
 
     def _best_by_watch(self, chat_id: int) -> dict[str, tuple[Decimal, date, str]]:
         database = self.store.chat_db(chat_id)
@@ -613,6 +885,9 @@ class Bot:
 
     # -- commands ----------------------------------------------------------
     def _command(self, chat_id: int, command: str, argument: str) -> None:
+        if command in {"/start", "/start@", "start"} and argument.startswith("w_"):
+            self._clone_share(chat_id, argument[2:])
+            return
         if command in {"/start", "/start@", "start"}:
             self._say(
                 chat_id,
@@ -626,6 +901,8 @@ class Bot:
             self._start_new(chat_id)
         elif command == "/list":
             self._list(chat_id)
+        elif command in {"/historial", "/hist"}:
+            self._history(chat_id, argument)
         elif command == "/check":
             self._check(
                 chat_id, [stored.watch for stored in self.store.watches(chat_id, active_only=True)]
@@ -728,7 +1005,7 @@ class Bot:
     # -- output ------------------------------------------------------------
     def _say(
         self,
-        chat_id: int,
+        chat_id: int | str,
         text: str,
         *,
         keyboard: list[list[tuple[str, str]]] | None = None,

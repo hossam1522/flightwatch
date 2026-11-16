@@ -240,12 +240,13 @@ What a user sees:
 | Command | What it does |
 |---|---|
 | `/new` | Create a watch step by step: city, country or half a word — ambiguous input comes back as buttons |
-| `/list` | See your watches; pause, search, delete or **edit** each one (price, dates, departure days) |
+| `/list` | See your watches; pause, search, delete, **edit** (price, dates, departure days) or **share** one |
 | `/check` | Run every active watch right now |
 | `/status` | Interval, active alerts, which providers are ready, last check, best price seen |
 | `/borrar` | Delete your alerts, price history and registration |
 | `/stats` | Admin only: users, active alerts and where they came from |
 | `/interval 60` | How often that chat is checked (30–1440 min) |
+| `/historial [n]` | Prices already seen per watch, or the last 12 fares of watch `n` with their low |
 | `/cancel`, `/help` | Stop a half-finished flow, or see the command list |
 
 Design notes that matter when you self-host it:
@@ -254,6 +255,10 @@ Design notes that matter when you self-host it:
 - **Per-chat isolation.** Subscriptions live in `bot-data/bot.sqlite3`; fare history and alert dedupe live in `bot-data/chats/<chat_id>.sqlite3`. Two users watching the same route never share alert state, and no watch name leaks into another chat.
 - **Alerts in Spanish, CLI in English.** Rendering is localised (`lang="es"` for the bot); the CLI and webhooks stay English by default.
 - **Failures don't go silent.** An alert is only marked as announced when a channel accepted it, so a Telegram outage means a retry next cycle, not a lost fare.
+- **Quiet hours.** `QUIET_HOURS=23-8` parks alerts in memory and sends one summary when the window ends; a deal at 4 a.m. is not worth waking anyone.
+- **"Still looking".** A chat whose alerts have not fired in a week gets one message with the best price seen so far — silence reads as broken.
+- **Sharing.** `/list` → 🔗 creates `t.me/<bot>?start=w_<token>`; whoever opens it gets a copy of the watch in their own chat, with no access to yours.
+- **Health and watchdogs.** `flightwatch healthcheck` is the Docker `HEALTHCHECK`; if polling and the scheduler both go quiet for `WATCHDOG_STALE_SECONDS` (900 by default), the admin chat gets a message.
 
 ## Using this commercially
 
@@ -355,8 +360,13 @@ src/flightwatch/
   notify.py         plain-text rendering (EN/ES), chunking, channel fan-out
   publisher.py      daily channel digest: collect, dedupe, render, post
   providers/        ryanair.py, travelpayouts.py, amadeus.py, base.py
-  bot/              Telegram bot: api.py, flow.py, storage.py, airports.py, app.py
-tests/              250 tests, fixtures captured from the real API, fake Telegram server
+  cache.py          TTL cache shared by every chat (provider answers, 15 min)
+  weekdays.py       "lun-jue", "finde", "vie-lun" — ranges that wrap midnight
+  corridors.py      classic overland hops (Praga–Viena–Budapest…)
+  countries.py      ~30 countries → their airports
+  bot/              api.py, app.py, flow.py (steps), draft.py, parsing.py,
+                    places.py, calendar.py, storage.py, airports.py
+tests/              285 tests, fixtures captured from the real API, fake Telegram server
 docs/ARCHITECTURE.md
 ```
 
@@ -373,7 +383,9 @@ Most of that 29 MB is the CPython interpreter itself. Requests are sequential on
 ## Development
 
 ```bash
-python -m unittest discover -s tests -t . -v   # 250 tests, no dependencies
+python -m unittest discover -s tests -t . -v   # 285 tests, no dependencies
+mypy                                            # types, clean
+coverage run -m unittest discover -s tests -t . && coverage report   # 86%
 ruff check .                                   # lint
 ruff format --check .
 ```

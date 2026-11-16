@@ -1,0 +1,95 @@
+{
+ "arrivalAirportCategories": null,
+ "fares": [
+  {
+   "outbound": {
+    "departureAirport": {
+     "countryName": "España",
+     "iataCode": "AGP",
+     "name": "Málaga",
+     "seoName": "malaga",
+     "city": {
+      "code": "MALAGA",
+      "countryCode": "es",
+      "name": "Málaga"
+     }
+    },
+    "arrivalAirport": {
+     "countryName": "Hungría",
+     "iataCode": "BUD",
+     "name": "Budapest",
+     "seoName": "budapest",
+     "city": {
+      "code": "BUDAPEST",
+      "countryCode": "hu",
+      "name": "Budapest"
+     }
+    },
+    "departureDate": "2026-12-31T18:35:00",
+    "arrivalDate": "2026-12-31T22:00:00",
+    "price": {
+     "value": 33.99,
+     "valueMainUnit": "33",
+     "valueFractionalUnit": "99",
+     "currencyCode": "EUR",
+     "currencySymbol": "€"
+    },
+    "flightKey": "FR~2274~ ~~AGP~12/31/2026 18:35~BUD~12/31/2026 22:00~~",
+    "flightNumber": "FR2274",
+    "previousPrice": null,
+    "priceUpdated": 1794838926000
+   },
+   "inbound": {
+    "departureAirport": {
+     "countryName": "Hungría",
+     "iataCode": "BUD",
+     "name": "Budapest",
+     "seoName": "budapest",
+     "city": {
+      "code": "BUDAPEST",
+      "countryCode": "hu",
+      "name": "Budapest"
+     }
+    },
+    "arrivalAirport": {
+     "countryName": "España",
+     "iataCode": "AGP",
+     "name": "Málaga",
+     "seoName": "malaga",
+     "city": {
+      "code": "MALAGA",
+      "countryCode": "es",
+      "name": "Málaga"
+     }
+    },
+    "departureDate": "2027-01-23T20:40:00",
+    "arrivalDate": "2027-01-24T00:15:00",
+    "price": {
+     "value": 30.99,
+     "valueMainUnit": "30",
+     "valueFractionalUnit": "99",
+     "currencyCode": "EUR",
+     "currencySymbol": "€"
+    },
+    "flightKey": "FR~2273~ ~~BUD~01/23/2027 20:40~AGP~01/24/2027 00:15~~",
+    "flightNumber": "FR2273",
+    "previousPrice": null,
+    "priceUpdated": 1794839586000
+   },
+   "summary": {
+    "price": {
+     "value": 64.98,
+     "valueMainUnit": "64",
+     "valueFractionalUnit": "98",
+     "currencyCode": "EUR",
+     "currencySymbol": "€"
+    },
+    "previousPrice": null,
+    "newRoute": false,
+    "tripDurationDays": 24
+   }
+  }
+ ],
+ "nextPage": null,
+ "size": 1
+}

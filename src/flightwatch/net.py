@@ -126,7 +126,7 @@ def request(
         except urllib.error.HTTPError as exc:
             raw = exc.read()
             if exc.code in RETRY_STATUS and attempt < attempts:
-                delay = _retry_delay(exc.headers, attempt)
+                delay = _retry_delay(_header_map(exc.headers), attempt)
                 log.warning(
                     "%s %s -> HTTP %s, retrying in %.1fs", method, _short(url), exc.code, delay
                 )
@@ -151,6 +151,14 @@ def _with_params(url: str, params: Mapping[str, Any] | None) -> str:
         return url
     query = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
     return f"{url}{'&' if '?' in url else '?'}{query}"
+
+
+def _header_map(headers: Any) -> dict[str, str]:
+    """HTTPError.headers is an email Message; the retry helper wants a plain map."""
+    try:
+        return {str(key): str(value) for key, value in headers.items()}
+    except AttributeError:
+        return {}
 
 
 def _retry_delay(headers: Mapping[str, str] | None, attempt: int) -> float:

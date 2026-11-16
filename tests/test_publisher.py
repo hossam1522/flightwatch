@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -156,6 +156,52 @@ class RoundTripTest(unittest.TestCase):
         self.assertEqual(publisher.slots_from_env({"CHANNEL_SLOTS": "99"}), (9,))
 
 
+class SlotRetryTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.store = publisher.ChannelStore(Path(self._tmp.name) / "channel.sqlite3")
+        self.now = datetime(2026, 11, 16, 9, 0)
+
+    def test_a_working_slot_is_published_once(self) -> None:
+        calls = []
+        outcome = publisher.process_slot(
+            self.store, "2026-11-16:09", now=self.now, publish=lambda: calls.append(1)
+        )
+        self.assertEqual(outcome, "published")
+        self.assertTrue(self.store.slot_done("2026-11-16:09"))
+        again = publisher.process_slot(
+            self.store, "2026-11-16:09", now=self.now, publish=lambda: calls.append(1)
+        )
+        self.assertEqual(again, "done")
+        self.assertEqual(len(calls), 1)
+
+    def test_a_failing_slot_waits_before_retrying(self) -> None:
+        def boom() -> None:
+            raise RuntimeError("ryanair said no")
+
+        first = publisher.process_slot(self.store, "2026-11-16:09", now=self.now, publish=boom)
+        self.assertEqual(first, "failed")
+        self.assertFalse(self.store.slot_done("2026-11-16:09"))
+        waiting = publisher.process_slot(self.store, "2026-11-16:09", now=self.now, publish=boom)
+        self.assertEqual(waiting, "waiting")
+
+    def test_three_failures_give_up_and_are_recorded(self) -> None:
+        def boom() -> None:
+            raise RuntimeError("timeout")
+
+        moment = self.now
+        outcomes = []
+        for _ in range(3):
+            outcomes.append(
+                publisher.process_slot(self.store, "2026-11-16:09", now=moment, publish=boom)
+            )
+            moment = moment + publisher.RETRY_AFTER
+        self.assertEqual(outcomes, ["failed", "failed", "gave_up"])
+        self.assertTrue(self.store.slot_done("2026-11-16:09"))
+        self.assertIn("timeout", self.store.slot_error("2026-11-16:09") or "")
+
+
 class RenderTest(unittest.TestCase):
     def test_digest_has_heading_prices_links_and_disclaimer(self) -> None:
         fare = make_fare(origin="MAD", destination="RBA", price=Decimal("14.99"))
@@ -173,6 +219,20 @@ class RenderTest(unittest.TestCase):
         text = publisher.render({"MAD": [fare]}, today=date(2026, 11, 16))
         self.assertIn("Marrakech", text)
         self.assertNotIn("· RAK ·", text)
+
+    def test_affiliate_links_add_a_disclosure(self) -> None:
+        fare = make_fare(
+            origin="MAD",
+            destination="FCO",
+            price=Decimal("29.99"),
+            booking_url="https://www.aviasales.com/search/x?marker=806700.canal",
+        )
+        text = publisher.render({"MAD": [fare]}, today=date(2026, 11, 16))
+        self.assertIn("afiliado", text)
+
+        plain = make_fare(origin="MAD", destination="FCO", price=Decimal("29.99"))
+        text = publisher.render({"MAD": [plain]}, today=date(2026, 11, 16))
+        self.assertNotIn("afiliado", text)
 
     def test_nothing_to_say_renders_empty(self) -> None:
         self.assertEqual(publisher.render({}), "")

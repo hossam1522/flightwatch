@@ -12,12 +12,13 @@ import logging
 import os
 import sqlite3
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 from .bot.airports import format_airport
@@ -58,6 +59,11 @@ ROUND_TRIP_CANDIDATES = (
 DEFAULT_HORIZON_DAYS = 60
 REPOST_DAYS = 7
 DISCLAIMER = "Precios vistos hoy en la búsqueda; sujetos a disponibilidad."
+AFFILIATE_NOTE = (
+    "🔗 Algunos enlaces son de afiliado: si reservas, me llevo una comisión sin coste para ti."
+)
+
+SCHEMA_VERSION = 1
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS posted (
@@ -83,12 +89,12 @@ class Digest:
         return not self.fares
 
 
-def enabled(env: dict[str, str] | None = None) -> bool:
+def enabled(env: Mapping[str, str] | None = None) -> bool:
     source = env if env is not None else os.environ
     return bool(source.get("CHANNEL_ID")) and source.get("CHANNEL_ENABLED", "1") != "0"
 
 
-def origins_from_env(env: dict[str, str] | None = None) -> tuple[str, ...]:
+def origins_from_env(env: Mapping[str, str] | None = None) -> tuple[str, ...]:
     source = env if env is not None else os.environ
     raw = source.get("CHANNEL_ORIGINS", ",".join(DEFAULT_ORIGINS))
     return tuple(code.strip().upper() for code in raw.split(",") if code.strip())
@@ -227,6 +233,12 @@ def render(by_origin: dict[str, list[Fare]], *, today: date | None = None) -> st
             lines.append(row)
         lines.append("")
     lines.append(DISCLAIMER)
+    if any(
+        fare.booking_url and "marker=" in fare.booking_url
+        for group in by_origin.values()
+        for fare in group
+    ):
+        lines.append(AFFILIATE_NOTE)
     return "\n".join(lines).strip()
 
 
@@ -238,6 +250,11 @@ class ChannelStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._db() as db:
             db.executescript(SCHEMA)
+            db.execute(
+                "INSERT INTO meta (key, value) VALUES ('schema_version', ?)"
+                " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (str(SCHEMA_VERSION),),
+            )
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -267,6 +284,45 @@ class ChannelStore:
                 " posted_at = excluded.posted_at",
                 [(_identity(fare), str(fare.price), stamp) for fare in fares],
             )
+
+    def record_slot_attempt(self, key: str, error: str, *, now: datetime | None = None) -> None:
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO meta (key, value) VALUES (?, '1')"
+                " ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)",
+                (f"attempts:{key}",),
+            )
+            db.execute(
+                "INSERT INTO meta (key, value) VALUES (?, ?)"
+                " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (f"attempt_at:{key}", (now or datetime.now()).isoformat(timespec="seconds")),
+            )
+            db.execute(
+                "INSERT INTO meta (key, value) VALUES (?, ?)"
+                " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (f"error:{key}", error[:300]),
+            )
+
+    def _meta(self, key: str) -> str | None:
+        with self._db() as db:
+            row = db.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return str(row["value"]) if row else None
+
+    def slot_attempts(self, key: str) -> int:
+        raw = self._meta(f"attempts:{key}")
+        return int(raw) if raw and raw.isdigit() else 0
+
+    def slot_last_attempt(self, key: str) -> datetime | None:
+        raw = self._meta(f"attempt_at:{key}")
+        return datetime.fromisoformat(raw) if raw else None
+
+    def slot_error(self, key: str) -> str | None:
+        return self._meta(f"error:{key}")
+
+    def schema_version(self) -> int:
+        with self._db() as db:
+            row = db.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
+        return int(row["value"]) if row and str(row["value"]).isdigit() else 1
 
     def slot_done(self, key: str) -> bool:
         with self._db() as db:
@@ -402,13 +458,13 @@ def publish_once(
         return digest
     if api is None:
         raise RuntimeError("publishing needs a Telegram API client")
-    api.send_message(chat_id, text, html=True)  # type: ignore[arg-type]
+    api.send_message(chat_id, text, html=True)
     store.mark_posted(fares)
     store.set_last_publish_date(date.today().isoformat())
     return digest
 
 
-def slots_from_env(env: dict[str, str] | None = None) -> tuple[int, ...]:
+def slots_from_env(env: Mapping[str, str] | None = None) -> tuple[int, ...]:
     source = env if env is not None else os.environ
     raw = source.get("CHANNEL_SLOTS") or source.get("CHANNEL_HOUR") or "9"
     hours = []
@@ -419,13 +475,17 @@ def slots_from_env(env: dict[str, str] | None = None) -> tuple[int, ...]:
     return tuple(sorted(set(hours))) or DEFAULT_SLOTS
 
 
-def trip_for_slot(env: dict[str, str] | None, index: int) -> str:
+def trip_for_slot(env: Mapping[str, str] | None, index: int) -> str:
     """Alternate one-way and return trips when the channel is set to mixed."""
     source = env if env is not None else os.environ
     mode = (source.get("CHANNEL_TRIP") or "one-way").strip().lower()
     if mode in {"round-trip", "both", "mixed"}:
         return "round-trip" if index % 2 else "one-way"
     return "one-way"
+
+
+MAX_SLOT_ATTEMPTS = 3
+RETRY_AFTER = timedelta(minutes=15)
 
 
 def run_daily(
@@ -436,34 +496,81 @@ def run_daily(
     env: dict[str, str] | None = None,
     hour: int = 9,
     stop: threading.Event | None = None,
+    admin_chat: str | int | None = None,
 ) -> None:
-    """Publish at every configured slot (server time), once each, forever."""
+    """Publish at every configured slot (server time), once each, with retries."""
     env = dict(env if env is not None else os.environ)
     store = ChannelStore(Path(data_dir) / "channel.sqlite3")
     configured = env.get("CHANNEL_SLOTS") or env.get("CHANNEL_HOUR")
     slots = slots_from_env(env) if configured else ((hour,) if 0 <= hour <= 23 else DEFAULT_SLOTS)
     stop = stop or threading.Event()
     while not stop.is_set():
-        try:
-            now = datetime.now()
-            for index, slot in enumerate(slots):
-                key = f"{now.date().isoformat()}:{slot:02d}"
-                if now.hour == slot and store.slot_done(key) is False:
-                    digest = publish_once(
-                        api,
-                        chat_id,
-                        data_dir=data_dir,
-                        env=env,
-                        trip=trip_for_slot(env, index),
-                    )
-                    store.mark_slot(key)
-                    log.info("channel: slot %02d → %s fares", slot, len(digest.fares))
-                elif now.hour > slot and store.slot_done(key) is False:
-                    log.info("channel: missed slot %02d, skipping", slot)
-                    store.mark_slot(key)
-        except Exception:  # noqa: BLE001 - the daily loop must survive a bad day
-            log.exception("channel publish failed")
+        now = datetime.now()
+        for index, slot in enumerate(slots):
+            key = f"{now.date().isoformat()}:{slot:02d}"
+            if now.hour < slot:
+                continue
+
+            def publish_slot(slot_index: int = index) -> Digest:
+                return publish_once(
+                    api,
+                    chat_id,
+                    data_dir=data_dir,
+                    env=env,
+                    trip=trip_for_slot(env, slot_index),
+                )
+
+            outcome = process_slot(store, key, now=now, publish=publish_slot)
+            if outcome == "published":
+                log.info("channel: slot %02d published", slot)
+            elif outcome == "gave_up":
+                _tell_admin(
+                    api,
+                    admin_chat,
+                    f"⚠️ Franja {slot:02d} sin publicar tras {MAX_SLOT_ATTEMPTS} intentos:"
+                    f" {store.slot_error(key) or 'sin detalle'}",
+                )
         stop.wait(240)
+
+
+def process_slot(
+    store: ChannelStore, key: str, *, now: datetime, publish: Callable[[], Any]
+) -> str:
+    """One slot, with retries and a give-up that is reported, not silent.
+
+    Returns ``done`` (already), ``waiting`` (retry too soon), ``published``,
+    ``failed`` (will retry) or ``gave_up``.
+    """
+    if store.slot_done(key):
+        return "done"
+    attempts = store.slot_attempts(key)
+    if attempts >= MAX_SLOT_ATTEMPTS:
+        store.mark_slot(key)
+        return "gave_up"
+    last_try = store.slot_last_attempt(key)
+    if last_try and now - last_try < RETRY_AFTER:
+        return "waiting"
+    try:
+        publish()
+    except Exception as exc:  # noqa: BLE001 - a bad provider is not a crash
+        log.warning("channel: slot %s failed (attempt %s): %s", key, attempts + 1, exc)
+        store.record_slot_attempt(key, str(exc), now=now)
+        remaining = store.slot_attempts(key) < MAX_SLOT_ATTEMPTS
+        if not remaining:
+            store.mark_slot(key)
+        return "failed" if remaining else "gave_up"
+    store.mark_slot(key)
+    return "published"
+
+
+def _tell_admin(api: TelegramAPI | None, admin_chat: str | int | None, text: str) -> None:
+    if api is None or not admin_chat:
+        log.warning("channel: %s", text)
+        return
+    try:
+        api.send_message(admin_chat, text)
+    except Exception as exc:  # noqa: BLE001 - never let the alarm break the loop
+        log.warning("channel: cannot tell the admin: %s", exc)
 
 
 def describe(env: dict[str, str] | None = None) -> str:

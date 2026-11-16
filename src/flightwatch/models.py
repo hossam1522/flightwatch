@@ -85,7 +85,7 @@ class Fare:
             return None
         return f"{self.return_origin} → {self.origin}"
 
-    def identity(self) -> tuple[str, str, str, str, str, str]:
+    def identity(self) -> tuple[str, ...]:
         """Stable key: the same flight on the same dates is one thing to track.
 
         Price and booking URL are deliberately excluded — those are what move.

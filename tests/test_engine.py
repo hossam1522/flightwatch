@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import unittest
 from datetime import timedelta
 from decimal import Decimal
@@ -33,6 +34,12 @@ class FakeProvider(Provider):
 
 class EngineTest(unittest.TestCase):
     def setUp(self) -> None:
+        from flightwatch import cache
+
+        cache.clear()
+        patcher = patch.dict(os.environ, {"CACHE_TTL_SECONDS": "0"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         FakeProvider.fares = [make_fare()]
         FakeProvider.error = None
         FakeProvider.calls = 0

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from dataclasses import replace as dataclasses_replace
 from datetime import date
 from decimal import Decimal
 
@@ -149,6 +150,37 @@ class ConversationTest(unittest.TestCase):
         self.assertIsNone(error)
         self.assertEqual(state.month, "2027-05")
         self.assertEqual(state.step, "budget")
+
+    def test_every_step_returns_a_prompt_and_a_valid_keyboard(self) -> None:
+        base = flow.Draft(chat_id=1)
+        for step in (
+            "origin",
+            "destination",
+            "month",
+            "calendar",
+            "window",
+            "weekdays",
+            "budget",
+            "trip",
+            "return_from",
+            "return_city",
+            "choose",
+            "confirm_place",
+            "confirm",
+        ):
+            draft = dataclasses_replace(base, step=step)
+            text = flow.prompt(draft)
+            self.assertIsInstance(text, str, step)
+            rows = flow.keyboard(draft, today=self.today)
+            if rows is None:
+                continue
+            self.assertIsInstance(rows, list, step)
+            for row in rows:
+                self.assertIsInstance(row, list, step)
+                for label, payload in row:
+                    self.assertIsInstance(label, str, step)
+                    self.assertIsInstance(payload, str, step)
+                    self.assertLessEqual(len(payload.encode()), 64, step)
 
     def test_keyboard_for_each_step(self) -> None:
         state = draft()

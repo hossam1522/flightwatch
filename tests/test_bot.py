@@ -3,7 +3,7 @@ from __future__ import annotations
 import threading
 import time
 import unittest
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -41,6 +41,9 @@ def cheap_fare() -> Fare:
 
 class BotTest(unittest.TestCase):
     def setUp(self) -> None:
+        from flightwatch import cache
+
+        cache.clear()
         FakeRyanair.fares = [cheap_fare()]
         FakeRyanair.error = None
         self.fake = FakeTelegram().start()
@@ -48,7 +51,12 @@ class BotTest(unittest.TestCase):
         self._tmp = TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.api = TelegramAPI("123:TEST", base=self.fake.base_url)
-        self.bot = Bot(api=self.api, data_dir=self._tmp.name, interval_minutes=120, env={})
+        self.bot = Bot(
+            api=self.api,
+            data_dir=self._tmp.name,
+            interval_minutes=120,
+            env={"CACHE_TTL_SECONDS": "0"},
+        )
         patcher = patch.dict(PROVIDERS, {"ryanair": FakeRyanair})
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -245,6 +253,121 @@ class BotTest(unittest.TestCase):
         self.assertIn("No conozco", self.fake.last_text())
         self.say("madrid")
         self.assertIn("dónde", self.fake.last_text().lower())
+
+    def _seed_prices(self, watch: Watch) -> None:
+        from flightwatch.store import Store
+
+        with Store(self.bot.store.chat_db(CHAT)) as store:
+            store.record_fares(
+                watch.name,
+                [
+                    make_fare(
+                        provider="ryanair", departure=date(2027, 3, 10), price=Decimal("39.99")
+                    ),
+                    make_fare(
+                        provider="ryanair", departure=date(2027, 3, 11), price=Decimal("44.99")
+                    ),
+                ],
+            )
+
+    def test_historial_lists_and_details(self) -> None:
+        watch = self.seed_watch()
+        self._seed_prices(watch)
+        self.say("/historial")
+        text = self.fake.last_text()
+        self.assertIn("Precios guardados", text)
+        self.assertIn("39,99", text)
+
+        self.say("/historial 1")
+        detail = self.fake.last_text()
+        self.assertIn("Mínimo de estas 2", detail)
+        self.assertIn("ryanair", detail)
+
+    def test_historial_rejects_a_bad_index(self) -> None:
+        self.seed_watch()
+        self.say("/historial 7")
+        self.assertIn("No hay alerta número 7", self.fake.last_text())
+
+    def test_share_link_clones_the_watch_in_another_chat(self) -> None:
+        self.seed_watch()
+        self.bot.username = "AlaBajaBot"
+        watch_id = self.bot.store.watches(CHAT)[0].watch_id
+        self.tap(f"w:share:{watch_id}")
+        text = self.fake.last_text()
+        self.assertIn("t.me/AlaBajaBot?start=w_", text)
+        token = text.split("start=w_")[1].split("<")[0].strip()
+
+        self.say(f"/start w_{token}", chat_id=777)
+        copied = self.bot.store.watches(777)
+        self.assertEqual(len(copied), 1)
+        self.assertEqual(copied[0].watch.name, self.bot.store.watches(CHAT)[0].watch.name)
+        self.assertIn("Te he copiado", self.fake.texts(777)[-1])
+
+    def test_an_old_share_link_says_so(self) -> None:
+        self.say("/start w_nope", chat_id=778)
+        self.assertIn("ya no existe", self.fake.texts(778)[-1])
+        self.assertEqual(self.bot.store.watches(778), [])
+
+    def test_nudge_only_when_nothing_fires(self) -> None:
+        watch = self.seed_watch()
+        self._seed_prices(watch)
+        moment = datetime(2026, 11, 16, 10, 0)
+        self.assertEqual(self.bot._maybe_nudge(now=moment), 1)
+        self.assertIn("Sigo mirando", self.fake.last_text())
+        self.assertIn("39,99", self.fake.last_text())
+        # once a week, not on every tick
+        self.assertEqual(self.bot._maybe_nudge(now=moment), 0)
+
+    def test_nudge_is_skipped_when_an_alert_went_out(self) -> None:
+        from flightwatch.store import Store
+
+        watch = self.seed_watch()
+        self._seed_prices(watch)
+        with Store(self.bot.store.chat_db(CHAT)) as store:
+            store.record_alert(watch.name, make_fare(price=Decimal("39.99")))
+        self.assertEqual(self.bot._maybe_nudge(now=datetime(2026, 11, 16, 10, 0)), 0)
+
+    def test_parse_dates_for_edits(self) -> None:
+        today = date.today()
+        month = f"{today.year:04d}-{today.month:02d}"
+        start, end = self.bot._parse_dates("diciembre")
+        self.assertEqual((start.month, start.day), (12, 1))
+        self.assertEqual(end.day, 31)
+        start, end = self.bot._parse_dates("última semana de diciembre")
+        self.assertEqual((end - start).days, 6)
+        start, end = self.bot._parse_dates("23/12 a 2/1")
+        self.assertEqual((start.month, start.day), (12, 23))
+        self.assertEqual((end.month, end.day), (1, 2))
+        start, end = self.bot._parse_dates("23-30")
+        self.assertIn(start.month, {int(month.split("-")[1]), 12})
+        self.assertEqual((end - start).days, 7)
+        self.assertIsNone(self.bot._parse_dates("cuando sea"))
+
+    def test_quiet_hours_queue_then_flush(self) -> None:
+        self.bot.quiet = (0, 23)
+        self.bot._deliver(CHAT, "aviso de prueba")
+        self.assertEqual(len(self.bot._quiet_queue), 1)
+        self.assertNotIn("aviso de prueba", self.fake.last_text() or "")
+
+        self.bot.quiet = None
+        self.bot._flush_quiet_queue()
+        self.assertEqual(self.bot._quiet_queue, [])
+        sent = self.fake.texts(CHAT)
+        self.assertTrue(any("Avisos de esta noche" in text for text in sent), sent)
+        self.assertTrue(any("aviso de prueba" in text for text in sent), sent)
+
+    def test_quiet_window_parsing(self) -> None:
+        from flightwatch.bot.app import parse_quiet_hours, quiet_now
+
+        self.assertEqual(parse_quiet_hours("23-8"), (23, 8))
+        self.assertEqual(parse_quiet_hours("23:00-08:00"), (23, 8))
+        self.assertIsNone(parse_quiet_hours(""))
+        self.assertIsNone(parse_quiet_hours("8"))
+        self.assertIsNone(parse_quiet_hours("noche"))
+        self.assertTrue(quiet_now((23, 8), now=datetime(2026, 1, 1, 23, 30)))
+        self.assertTrue(quiet_now((23, 8), now=datetime(2026, 1, 1, 3, 0)))
+        self.assertFalse(quiet_now((23, 8), now=datetime(2026, 1, 1, 8, 5)))
+        self.assertTrue(quiet_now((9, 18), now=datetime(2026, 1, 1, 12, 0)))
 
     def test_cancel_stops_the_flow(self) -> None:
         self.say("/new")

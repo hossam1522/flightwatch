@@ -70,10 +70,12 @@ def parse_weekdays(value: object) -> tuple[int, ...] | None:
                 days.append(item)
             continue
         whole = _fold(str(item))
+        for connector in (" a ", " al ", " hasta ", " to ", " to "):
+            whole = whole.replace(connector, "-")
         if whole in ALIASES:
             days.extend(ALIASES[whole])
             continue
-        for chunk in str(item).replace(",", " ").split():
+        for chunk in whole.replace(",", " ").split():
             chunk = _fold(chunk)
             if not chunk:
                 continue
@@ -90,15 +92,15 @@ def parse_weekdays(value: object) -> tuple[int, ...] | None:
                     end = None
                 if start is None or end is None:
                     raise ValueError(f"unknown weekday range: {chunk!r}")
-                day = start
+                cursor = start
                 while True:
-                    days.append(day)
-                    if day == end:
+                    days.append(cursor)
+                    if cursor == end:
                         break
-                    day = (day + 1) % 7
+                    cursor = (cursor + 1) % 7
                 continue
-            day = int(chunk) if chunk.isdigit() else NAMES.get(chunk)
-            if not isinstance(day, int) or not 0 <= day <= 6:
+            day: int | None = int(chunk) if chunk.isdigit() else NAMES.get(chunk)
+            if day is None or not 0 <= day <= 6:
                 raise ValueError(f"unknown weekday: {chunk!r}")
             days.append(day)
     if not days:

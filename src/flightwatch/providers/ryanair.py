@@ -265,7 +265,8 @@ class RyanairProvider(Provider):
             price = _price(summary or {}) or _price(outbound)
             return_date: date | None = None
             if inbound:
-                return_date = _parse_datetime(inbound.get("departureDate")).date()
+                inbound_at = _parse_datetime(inbound.get("departureDate"))
+                return_date = inbound_at.date() if inbound_at else None
             if price is None or departure is None:
                 return None
             fare = Fare(

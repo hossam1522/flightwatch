@@ -19,9 +19,16 @@ from pathlib import Path
 
 from .models import Fare
 
+SCHEMA_VERSION = 1
+
 SCHEMA = """
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS fares (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -78,7 +85,16 @@ class Store:
         self._db = sqlite3.connect(self.path)
         self._db.row_factory = sqlite3.Row
         self._db.executescript(SCHEMA)
+        self._db.execute(
+            "INSERT INTO meta (key, value) VALUES ('schema_version', ?)"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (str(SCHEMA_VERSION),),
+        )
         self._db.commit()
+
+    def schema_version(self) -> int:
+        row = self._db.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
+        return int(row["value"]) if row and str(row["value"]).isdigit() else 1
 
     # -- lifecycle ---------------------------------------------------------
     def close(self) -> None:
@@ -162,6 +178,32 @@ class Store:
         self._db.commit()
 
     # -- reporting ---------------------------------------------------------
+    def stats_by_watch(self) -> dict[str, tuple[Decimal, int, datetime | None]]:
+        """Cheapest price seen, how many times, and when — one row per watch."""
+        rows = self._db.execute(
+            "SELECT watch, MIN(CAST(price AS REAL)) AS cheapest, COUNT(*) AS seen,"
+            " MAX(seen_at) AS last FROM fares GROUP BY watch"
+        ).fetchall()
+        return {
+            str(row["watch"]): (
+                Decimal(f"{row['cheapest']:.2f}"),
+                int(row["seen"]),
+                datetime.fromisoformat(row["last"]).replace(tzinfo=None) if row["last"] else None,
+            )
+            for row in rows
+            if row["cheapest"] is not None
+        }
+
+    def last_alert_by_watch(self) -> dict[str, datetime]:
+        rows = self._db.execute(
+            "SELECT watch, MAX(notified_at) AS last FROM alerts GROUP BY watch"
+        ).fetchall()
+        return {
+            str(row["watch"]): datetime.fromisoformat(row["last"]).replace(tzinfo=None)
+            for row in rows
+            if row["last"]
+        }
+
     def history(self, watch: str | None = None, *, limit: int = 20) -> list[sqlite3.Row]:
         sql = (
             "SELECT watch, provider, origin, destination, departure, return_date, currency,"
@@ -227,7 +269,7 @@ class Store:
             ((now or utcnow()).isoformat(timespec="seconds"),),
         )
         self._db.commit()
-        return int(cursor.lastrowid)
+        return int(cursor.lastrowid or 0)
 
     def finish_run(
         self,
