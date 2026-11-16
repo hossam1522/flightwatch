@@ -160,10 +160,13 @@ Round-trip totals from the calendar are **reconstructed**: for each outbound day
 
 | Query | Endpoint | Returns |
 |---|---|---|
-| known route, month | `/v2/prices/month-matrix` | one cached price per day of that month, with `gate` (the agency) |
-| known route, fallback | `/v1/prices/cheap` | the classic cheap list when the matrix is empty |
+| known route, primary | `/aviasales/v3/grouped_prices` | cheapest fare per departure date, `gate` **and an affiliate deep link** |
+| known route, fallback | `/v2/prices/month-matrix` | one price per day, `gate`, no link |
+| known route, last resort | `/v1/prices/cheap` | the classic cheap list for thin routes |
 | "anywhere" | `/v1/city-directions` | cheapest fare to ~30 destinations |
 | "anywhere", fallback | `/v2/prices/latest` | last 100 cached fares from that origin (a couple of weeks) |
+
+Both known-route calls take `one_way=true|false`; without it the API answers with one-way rows and a round-trip watch would silently match nothing.
 
 Three rules the provider enforces:
 
@@ -205,7 +208,7 @@ Splitting per chat means the watch name rendered in an alert is the human name (
 
 ## Testing strategy
 
-181 tests, no network, no fixtures that drift:
+188 tests, no network, no fixtures that drift:
 
 | Layer | How it is tested |
 |---|---|
@@ -239,6 +242,8 @@ The three Ryanair fixtures are captured from the live endpoint, which is what ke
 - Amadeus takes fixed dates, so `amadeus` samples the window (`SAMPLE_DATES = 3`) instead of enumerating days. Budget the free quota accordingly.
 - Amadeus closed Self-Service signups in July 2026; the provider still works with existing keys but is no longer a way in for new setups. Travelpayouts is the free path.
 - Travelpayouts serves cached prices (2–7 days old) and only upcoming dates for "anywhere"; it complements Ryanair's live windowed calendar, it does not replace it.
+- Cached round-trip pairs are sparse (a handful per route and month), so a narrow `trip_days` can yield nothing from Travelpayouts while Ryanair's per-day legs still fill the window.
+- **Licensing is a data property, not a code one.** `Provider.license` / `commercial_ok` drive `FLIGHTWATCH_MODE=commercial`, which skips unofficial sources. The code has no opinion about what you are allowed to resell; the providers object declares it and the engine enforces the switch.
 - Travelpayouts serves cached prices; fine for watching, not for last-minute decisions.
 - No currency conversion: if a provider cannot quote in the watch currency, its fares are dropped.
 - The Ryanair endpoint is undocumented. When it changes, only `providers/ryanair.py` needs to change — that is the point of the provider boundary.

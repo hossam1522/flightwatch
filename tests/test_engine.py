@@ -117,6 +117,23 @@ class EngineTest(unittest.TestCase):
         with Store(self.config.state_path) as store:
             self.assertEqual(store.history("Rome"), [])
 
+    def test_commercial_mode_skips_a_provider_without_a_licence(self) -> None:
+        FakeProvider.commercial_ok = False
+        self.addCleanup(setattr, FakeProvider, "commercial_ok", True)
+        result = engine.run(
+            self.config, transports=[self.transport], env={"FLIGHTWATCH_MODE": "commercial"}
+        )
+        self.assertEqual(result.alerts, [])
+        self.assertTrue(any("no licence" in error for error in result.errors))
+
+    def test_personal_mode_ignores_the_licence_flag(self) -> None:
+        FakeProvider.commercial_ok = False
+        self.addCleanup(setattr, FakeProvider, "commercial_ok", True)
+        result = engine.run(
+            self.config, transports=[self.transport], env={"FLIGHTWATCH_MODE": "personal"}
+        )
+        self.assertEqual(len(result.alerts), 1)
+
     def test_only_selected_watches_run(self) -> None:
         self.config = make_config(self.tmp, make_watch(), make_watch(name="Lisbon"))
         result = self.run_once(only=["Lisbon"])

@@ -38,6 +38,11 @@ class Provider(ABC):
     summary: ClassVar[str] = ""
     env_vars: ClassVar[tuple[str, ...]] = ()
     requires_destination: ClassVar[bool] = False
+    # "official" = licensed API or affiliate programme; "unofficial" = a public
+    # endpoint of a company that has not licensed it for redistribution.
+    license: ClassVar[str] = "official"
+    commercial_ok: ClassVar[bool] = True
+    licence_note: ClassVar[str] = ""
 
     def __init__(self, env: Mapping[str, str] | None = None) -> None:
         self.env = env if env is not None else os.environ

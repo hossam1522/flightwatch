@@ -197,6 +197,29 @@ Design notes that matter when you self-host it:
 - **Alerts in Spanish, CLI in English.** Rendering is localised (`lang="es"` for the bot); the CLI and webhooks stay English by default.
 - **Failures don't go silent.** An alert is only marked as announced when a channel accepted it, so a Telegram outage means a retry next cycle, not a lost fare.
 
+## Using this commercially
+
+The code is MIT; the **data** is not yours to resell. Every provider declares a licence, and `FLIGHTWATCH_MODE=commercial` runs only the ones that allow it:
+
+| Provider | Licence | What it means for a paid product |
+|---|---|---|
+| `travelpayouts` | official — affiliate programme | Allowed. Set `TRAVELPAYOUTS_MARKER` so the deep links carry your partner id and you get paid for the booking. |
+| `amadeus` | official — enterprise contract | Fine with a contract; Self-Service signups closed in 2026. |
+| `ryanair` | unofficial | A public endpoint of ryanair.com with **no licence for redistribution**. Personal use only: commercial mode skips it and says so. |
+
+```bash
+FLIGHTWATCH_MODE=commercial flightwatch providers   # ryanair shows as "blocked"
+FLIGHTWATCH_MODE=commercial flightwatch check        # ryanair is skipped, travelpayouts runs
+```
+
+If you ever want to charge for this, the honest ladder is:
+
+1. **Travelpayouts affiliate** — free, legal today, monetises through deep links.
+2. **Skyscanner Partner API or Kiwi.com affiliate** — require an application and come with display/attribution rules; this is the step that gets you live inventory instead of a cache.
+3. **Never scrape Google Flights or Skyscanner HTML.** It breaks weekly, it violates their terms, and it is the first thing a store review or a lawyer looks at.
+
+Two things to plan before charging: price freshness (a cached fare can be gone — say "precio orientativo" and show when it was found) and a privacy policy once you store users.
+
 ## Run it for free, every hour
 
 1. Fork the repo.
@@ -251,7 +274,7 @@ src/flightwatch/
   notify.py         plain-text rendering (EN/ES), chunking, channel fan-out
   providers/        ryanair.py, travelpayouts.py, amadeus.py, base.py
   bot/              Telegram bot: api.py, flow.py, storage.py, airports.py, app.py
-tests/              181 tests, fixtures captured from the real API, fake Telegram server
+tests/              188 tests, fixtures captured from the real API, fake Telegram server
 docs/ARCHITECTURE.md
 ```
 
@@ -268,7 +291,7 @@ Most of that 29 MB is the CPython interpreter itself. Requests are sequential on
 ## Development
 
 ```bash
-python -m unittest discover -s tests -t . -v   # 181 tests, no dependencies
+python -m unittest discover -s tests -t . -v   # 188 tests, no dependencies
 ruff check .                                   # lint
 ruff format --check .
 ```
@@ -279,6 +302,7 @@ The suite never touches the network: provider payloads are recorded fixtures, HT
 
 - **Prices are per traveller**, exactly as providers report them. No currency conversion, no baggage math.
 - **Round-trip totals on Ryanair are reconstructed** from the per-day cheapest of each leg (outbound + return inside your trip window). It is the same method its old fare finder used; the booking link opens Google Flights so you confirm the real pair before paying.
+- **Travelpayouts' cache is sparse for round trips**: for a route and month it may only know a handful of pairs, so a narrow `trip_days` window can legitimately return nothing. That is the data, not a bug — Ryanair's calendar fills that gap today, and a licensed inventory API is the real fix for a product.
 - **It does not book.** Every alert carries a Google Flights deep link so you finish on a site you trust.
 - **The Ryanair endpoint is undocumented.** It has been stable for years, but it is not a contract. If it changes, one file changes: `providers/ryanair.py`. Keep the polling interval sane (hours, not seconds) and use it for personal monitoring.
 - **No web UI.** A CLI plus cron is the whole product; anything else is someone else's project.

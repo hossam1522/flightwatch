@@ -46,6 +46,12 @@ PAUSE_S = 0.3  # be a good citizen between requests
 class RyanairProvider(Provider):
     name: ClassVar[str] = "ryanair"
     summary: ClassVar[str] = "Live Ryanair fares, no API key required (supports 'anywhere')."
+    license: ClassVar[str] = "unofficial"
+    commercial_ok: ClassVar[bool] = False
+    licence_note: ClassVar[str] = (
+        "Public endpoint used by ryanair.com. No licence for commercial redistribution: "
+        "personal use only, keep the polling interval sane."
+    )
 
     def __init__(self, env: Any = None) -> None:
         super().__init__(env)

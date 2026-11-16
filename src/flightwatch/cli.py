@@ -22,7 +22,7 @@ from typing import Any
 
 from . import __version__
 from .config import ConfigError, load_config
-from .engine import RunResult, run
+from .engine import RunResult, commercial_mode, run
 from .models import Alert, Fare, Watch, fmt_money
 from .notify import build_transports, describe_watch, dispatch, render_alert
 from .providers import PROVIDERS
@@ -225,15 +225,21 @@ def cmd_history(args: argparse.Namespace) -> int:
 
 
 def cmd_providers(_args: argparse.Namespace) -> int:
-    print(f"{'NAME':<16} {'STATUS':<10} REQUIREMENTS")
+    mode = os.environ.get("FLIGHTWATCH_MODE", "personal").strip().lower()
+    print(f"mode: {mode}  (FLIGHTWATCH_MODE=personal|commercial)\n")
+    print(f"{'NAME':<16} {'STATUS':<10} {'LICENCE':<12} REQUIREMENTS")
     for name, provider in sorted(PROVIDERS.items()):
         missing = provider.missing_env()
         status = "ready" if not missing else "needs key"
+        if mode == "commercial" and not provider.commercial_ok:
+            status = "blocked"
         requires = ", ".join(provider.env_vars) or "nothing"
         if missing:
             requires += f" (missing: {', '.join(missing)})"
-        print(f"{name:<16} {status:<10} {requires}")
-        print(f"{'':<16} {'':<10} {provider.summary}")
+        print(f"{name:<16} {status:<10} {provider.license:<12} {requires}")
+        print(f"{'':<39}{provider.summary}")
+        if provider.licence_note:
+            print(f"{'':<39}{provider.licence_note}")
     return EXIT_OK
 
 
@@ -257,6 +263,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             elif not provider.available(os.environ):
                 missing = ", ".join(provider.missing_env())
                 problems.append(f"{watch.name}: provider {name} needs {missing}")
+            elif commercial_mode() and not provider.commercial_ok:
+                problems.append(
+                    f"{watch.name}: {name} has no commercial licence and will be skipped"
+                )
     try:
         with Store(config.state_path) as store:
             store.summary()

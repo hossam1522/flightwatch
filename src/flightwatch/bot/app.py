@@ -407,6 +407,7 @@ class Bot:
             "<b>Estado</b>",
             f"· Alertas: {len(active)} activas de {len(watches)}",
             f"· Reviso cada {self.store.interval(chat_id)} min",
+            f"· Modo: {self.env.get('FLIGHTWATCH_MODE', 'personal')}",
             f"· Proveedores: {providers}",
             (
                 f"· Último chequeo: {last:%d/%m %H:%M}h"

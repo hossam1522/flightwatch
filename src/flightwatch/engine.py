@@ -125,16 +125,30 @@ def _select(config: Config, only: Sequence[str] | None) -> list[Watch]:
     return [config.by_name(name) for name in only]
 
 
+def commercial_mode(env: Mapping[str, str] | None = None) -> bool:
+    """``FLIGHTWATCH_MODE=commercial`` restricts runs to licensed sources."""
+    source = env if env is not None else os.environ
+    return source.get("FLIGHTWATCH_MODE", "personal").strip().lower() == "commercial"
+
+
 def _collect(watch: Watch, *, env: Mapping[str, str] | None) -> tuple[list[Fare], list[str]]:
     """Ask every provider in the watch; a failing provider is data, not a crash."""
     fares: list[Fare] = []
     errors: list[str] = []
+    commercial = commercial_mode(env)
     for name in watch.providers:
         provider_cls = PROVIDERS.get(name)
         if provider_cls is None:
             errors.append(
                 f"{watch.name}: unknown provider {name!r} (known: {', '.join(sorted(PROVIDERS))})"
             )
+            continue
+        if commercial and not provider_cls.commercial_ok:
+            errors.append(
+                f"{watch.name}/{name}: skipped, no licence for commercial use "
+                "(FLIGHTWATCH_MODE=commercial)"
+            )
+            log.warning("%s/%s skipped: not licensed for commercial use", watch.name, name)
             continue
         provider: Provider = provider_cls(env=env)
         try:

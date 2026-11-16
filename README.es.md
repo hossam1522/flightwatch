@@ -133,6 +133,21 @@ Detalles que importan si lo autohospedas:
 - **Avisos en español**, CLI en inglés por defecto.
 - **Nada se pierde**: una alerta solo se marca como enviada cuando un canal la acepta; si Telegram falla, se reintenta en el siguiente ciclo.
 
+## Uso comercial
+
+El código es MIT; los **datos** no son tuyos para revenderlos. Cada proveedor declara su licencia y `FLIGHTWATCH_MODE=commercial` solo ejecuta los que lo permiten:
+
+- `travelpayouts` — **oficial (programa de afiliados)**: permitido. Configura `TRAVELPAYOUTS_MARKER` para que los enlaces lleven tu id y cobres la reserva.
+- `amadeus` — oficial con contrato enterprise (el alta self-service cerró en 2026).
+- `ryanair` — **no oficial**: endpoint público de ryanair.com sin licencia para redistribuir. Solo uso personal; en modo comercial se omite y lo avisa.
+
+```bash
+FLIGHTWATCH_MODE=commercial flightwatch providers   # ryanair aparece como "blocked"
+FLIGHTWATCH_MODE=commercial flightwatch check        # ryanair se salta, travelpayouts sigue
+```
+
+Si algún día quieres cobrar: 1) afiliados de Travelpayouts (gratis y legal hoy), 2) API de partner de Skyscanner o afiliados de Kiwi (solicitud y reglas de atribución; ahí sí hay inventario en vivo), 3) **nunca** scraping de Google Flights o Skyscanner: rompe cada semana, incumple sus términos y es lo primero que mira una tienda de apps o un abogado. Y antes de cobrar: frescura del precio (una tarifa cacheada puede haber volado) y política de privacidad si guardas datos.
+
 ## Gratis cada dos horas
 
 1. Haz fork del repo.
@@ -171,6 +186,6 @@ Códigos de salida: `0` todo bien, `1` error, `2` hay avisos (útil en scripts).
 - Los precios son **por persona**, tal y como los da el proveedor. Sin conversión de divisa ni equipaje.
 - No reserva: cada aviso lleva un enlace a Google Flights.
 - El endpoint de Ryanair es público pero no documentado; úsalo con cabeza (cada horas, no cada segundo) y para uso personal.
-- Tests: `python -m unittest discover -s tests -t . -v` (181 tests, sin red).
+- Tests: `python -m unittest discover -s tests -t . -v` (188 tests, sin red).
 
 Licencia MIT.

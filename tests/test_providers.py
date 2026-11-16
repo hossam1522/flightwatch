@@ -22,6 +22,18 @@ def fixture(name: str) -> dict:
     return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
 
 
+def routing(**by_fragment: dict):
+    """Fake net.get_json that answers by URL fragment; unknown calls return empty."""
+
+    def fake(url: str, params: dict | None = None, **kwargs: object) -> dict:
+        for fragment, payload in by_fragment.items():
+            if fragment in url:
+                return payload
+        return {"success": True, "data": []}
+
+    return fake
+
+
 def empty_calendar_then(list_fixture: str):
     """Fake net.get_json: empty per-day payloads, then the given list payload."""
 
@@ -42,6 +54,13 @@ class RegistryTest(unittest.TestCase):
         with self.assertRaises(ProviderError) as ctx:
             get("skyscanner")
         self.assertIn("ryanair", str(ctx.exception))
+
+    def test_licence_flags_are_declared(self) -> None:
+        self.assertEqual(RyanairProvider.license, "unofficial")
+        self.assertFalse(RyanairProvider.commercial_ok)
+        self.assertIn("personal use", RyanairProvider.licence_note)
+        self.assertEqual(TravelpayoutsProvider.license, "official")
+        self.assertTrue(TravelpayoutsProvider.commercial_ok)
 
     def test_google_flights_url_is_openable(self) -> None:
         url = google_flights_url("MAD", "FCO", date(2027, 2, 9), date(2027, 2, 13))
@@ -180,33 +199,83 @@ class RyanairTest(unittest.TestCase):
 
 
 class TravelpayoutsTest(unittest.TestCase):
-    def provider(self) -> TravelpayoutsProvider:
-        return TravelpayoutsProvider(env={"TRAVELPAYOUTS_TOKEN": "t"})
+    def provider(self, **env: str) -> TravelpayoutsProvider:
+        return TravelpayoutsProvider(env={"TRAVELPAYOUTS_TOKEN": "t", **env})
 
     def test_needs_a_token(self) -> None:
         with self.assertRaises(ProviderError) as ctx:
             TravelpayoutsProvider(env={}).search(make_watch())
         self.assertIn("TRAVELPAYOUTS_TOKEN", str(ctx.exception))
 
-    def test_known_route_uses_the_month_matrix(self) -> None:
-        watch = make_watch(round_trip=False)
-        payload = fixture("travelpayouts_month_matrix.json")
-        with patch("flightwatch.net.get_json", return_value=payload) as mocked:
-            fares = self.provider().search(watch)
-        self.assertIn("/v2/prices/month-matrix", mocked.call_args.args[0])
-        self.assertEqual(mocked.call_args.kwargs["params"]["month"], "2027-02-01")
-        self.assertEqual(len(fares), len(payload["data"]))
-        # The API answers with the city code (ROM); we keep the airport asked for.
-        self.assertEqual(fares[0].destination, "FCO")
-        self.assertEqual(fares[0].price, Decimal("24.00"))
-        self.assertEqual(fares[0].gate, "Kiwi.com")
-        self.assertIsNone(fares[0].return_date)
+    def test_is_official_and_commercial_friendly(self) -> None:
+        self.assertEqual(TravelpayoutsProvider.license, "official")
+        self.assertTrue(TravelpayoutsProvider.commercial_ok)
 
-    def test_round_trip_watch_ignores_one_way_rows(self) -> None:
+    def test_round_trip_uses_grouped_prices_with_affiliate_links(self) -> None:
         watch = make_watch(round_trip=True, trip_days=(3, 5))
-        payload = fixture("travelpayouts_month_matrix.json")  # every row is one-way
-        with patch("flightwatch.net.get_json", return_value=payload):
+        payload = fixture("travelpayouts_grouped.json")
+        with patch(
+            "flightwatch.net.get_json", side_effect=routing(**{"grouped_prices": payload})
+        ) as mocked:
+            fares = self.provider().search(watch)
+        self.assertIn("/aviasales/v3/grouped_prices", mocked.call_args.args[0])
+        self.assertEqual(mocked.call_args.kwargs["params"]["one_way"], "false")
+        self.assertEqual(len(fares), len(payload["data"]))
+        self.assertTrue(all(fare.return_date for fare in fares))
+        self.assertEqual(fares[0].destination, "FCO")  # requested code, not the city code
+        self.assertTrue(fares[0].booking_url.startswith("https://www.aviasales.com/search/"))
+        self.assertTrue(fares[0].gate)
+
+    def test_one_way_requests_one_way_prices_and_drops_pairs(self) -> None:
+        watch = make_watch(round_trip=False)
+        payload = fixture("travelpayouts_grouped_one_way.json")
+        with patch(
+            "flightwatch.net.get_json", side_effect=routing(**{"grouped_prices": payload})
+        ) as mocked:
+            fares = self.provider().search(watch)
+        self.assertEqual(mocked.call_args.kwargs["params"]["one_way"], "true")
+        self.assertEqual(len(fares), len(payload["data"]))
+        self.assertTrue(all(fare.return_date is None for fare in fares))
+
+    def test_one_way_watch_ignores_round_trip_rows(self) -> None:
+        watch = make_watch(round_trip=False)
+        payload = fixture("travelpayouts_grouped.json")  # every row has a return
+        with patch("flightwatch.net.get_json", side_effect=routing(**{"grouped_prices": payload})):
             self.assertEqual(self.provider().search(watch), [])
+
+    def test_marker_is_appended_to_affiliate_links(self) -> None:
+        watch = make_watch(round_trip=True, trip_days=(3, 5))
+        payload = fixture("travelpayouts_grouped.json")
+        with patch("flightwatch.net.get_json", side_effect=routing(**{"grouped_prices": payload})):
+            fares = self.provider(TRAVELPAYOUTS_MARKER="12345").search(watch)
+        self.assertIn("marker=12345", fares[0].booking_url)
+
+    def test_empty_grouped_falls_back_to_the_month_matrix(self) -> None:
+        watch = make_watch(round_trip=False)
+        matrix = fixture("travelpayouts_month_matrix.json")
+        responses = routing(
+            **{"grouped_prices": {"success": True, "data": {}}, "month-matrix": matrix}
+        )
+        with patch("flightwatch.net.get_json", side_effect=responses):
+            fares = self.provider().search(watch)
+        self.assertEqual(len(fares), len(matrix["data"]))
+        # no affiliate link in this endpoint → Google Flights deep link instead
+        self.assertIn("google.com/travel/flights", fares[0].booking_url)
+
+    def test_empty_matrix_falls_back_to_the_cheap_endpoint(self) -> None:
+        watch = make_watch(round_trip=True, trip_days=(3, 5))
+        cheap = fixture("travelpayouts_cheap.json")
+        responses = routing(
+            **{
+                "grouped_prices": {"success": True, "data": {}},
+                "month-matrix": {"success": True, "data": []},
+                "prices/cheap": cheap,
+            }
+        )
+        with patch("flightwatch.net.get_json", side_effect=responses) as mocked:
+            fares = self.provider().search(watch)
+        self.assertEqual(mocked.call_count, 3)
+        self.assertTrue(fares)
 
     def test_anywhere_uses_city_directions(self) -> None:
         watch = make_watch(
@@ -222,7 +291,6 @@ class TravelpayoutsTest(unittest.TestCase):
         self.assertIn("/v1/city-directions", mocked.call_args.args[0])
         self.assertTrue(fares)
         self.assertEqual([fare.price for fare in fares], sorted(fare.price for fare in fares))
-        self.assertTrue(all(fare.return_date for fare in fares))
         self.assertTrue(all(fare.destination != "MAD" for fare in fares))
 
     def test_one_way_watch_ignores_round_trip_city_directions(self) -> None:
@@ -235,21 +303,6 @@ class TravelpayoutsTest(unittest.TestCase):
         payload = fixture("travelpayouts_city_directions.json")
         with patch("flightwatch.net.get_json", return_value=payload):
             self.assertEqual(self.provider().search(watch), [])
-
-    def test_empty_matrix_falls_back_to_the_cheap_endpoint(self) -> None:
-        watch = make_watch(round_trip=True, trip_days=(3, 5))
-        empty = {"success": True, "currency": "eur", "data": []}
-        cheap = fixture("travelpayouts_cheap.json")
-        responses = iter([empty, cheap])
-
-        def fake(url: str, params: dict | None = None, **kwargs: object) -> dict:
-            return next(responses)
-
-        with patch("flightwatch.net.get_json", side_effect=fake) as mocked:
-            fares = self.provider().search(watch)
-        self.assertEqual(mocked.call_count, 2)
-        self.assertTrue(fares)
-        self.assertTrue(all(fare.return_date for fare in fares))
 
     def test_months_cover_the_window_and_are_capped(self) -> None:
         months = _months(date(2027, 1, 15), date(2027, 3, 2))

@@ -1,0 +1,57 @@
+{
+ "success": true,
+ "currency": "eur",
+ "data": {
+  "2027-02-01": {
+   "flight_number": "6012",
+   "link": "/search/MAD0102FCO1?t=W418014739001801482900000150MADFCO_b31a209f34e1fa2d989f627466c788c2_2224&search_date=16112026&expected_price_uuid=01a1e390-f5ac-8030-6205-336ecf962db3&static_fare_key=TY%7CP1%7CH0%7CL0%7CCH0%7CR0%7CTBC0&itinerary_key=rdYfMgzO3-INJt15kOm-EQ&destination_airports=0&expected_price_source=share&expected_price_currency=eur&expected_price=24",
+   "origin_airport": "MAD",
+   "destination_airport": "FCO",
+   "departure_at": "2027-02-01T09:25:00+01:00",
+   "airline": "W4",
+   "destination": "ROM",
+   "origin": "MAD",
+   "price": 24,
+   "gate": "Kiwi.com",
+   "return_transfers": 0,
+   "duration": 150,
+   "duration_to": 150,
+   "duration_back": 0,
+   "transfers": 0
+  },
+  "2027-02-05": {
+   "flight_number": "9602",
+   "link": "/search/MAD0502FCO1?t=FR18018645001801873200000145MADFCO_c483b117e5faf88b5105772082b6d992_6325&search_date=13112026&expected_price_uuid=01a1d4ab-59e9-8031-23f1-b5ae17fb6c29&static_fare_key=TY%7CP1%7CH0%7CL0%7CCH0%7CR0%7CTBC0&itinerary_key=GE_Dt3Z2z1mCZQlPwIuNOg&destination_airports=0&expected_price_source=share&expected_price_currency=eur&expected_price=70",
+   "origin_airport": "MAD",
+   "destination_airport": "FCO",
+   "departure_at": "2027-02-05T21:55:00+01:00",
+   "airline": "MW",
+   "destination": "ROM",
+   "origin": "MAD",
+   "price": 70,
+   "gate": "Biletix",
+   "return_transfers": 0,
+   "duration": 145,
+   "duration_to": 145,
+   "duration_back": 0,
+   "transfers": 0
+  },
+  "2027-02-15": {
+   "flight_number": "6208",
+   "link": "/search/MAD1502FCO1?t=W418026709001802679900000150MADFCO_fa357cea3be205515e1f995b7f008e5e_2662&search_date=10112026&expected_price_uuid=01a1c6b1-05d2-8030-2f57-0892053b8c66&static_fare_key=TY%7CP1%7CH0%7CL0%7CCH0%7CR0%7CTBC0&itinerary_key=SCF0b9fK-MA_zdtok71ObA&destination_airports=0&expected_price_source=share&expected_price_currency=eur&expected_price=29",
+   "origin_airport": "MAD",
+   "destination_airport": "FCO",
+   "departure_at": "2027-02-15T05:55:00+01:00",
+   "airline": "W4",
+   "destination": "ROM",
+   "origin": "MAD",
+   "price": 29,
+   "gate": "Kiwi.com",
+   "return_transfers": 0,
+   "duration": 150,
+   "duration_to": 150,
+   "duration_back": 0,
+   "transfers": 0
+  }
+ }
+}
