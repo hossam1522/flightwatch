@@ -186,6 +186,15 @@ country's main airports (`MAX_COUNTRY_ORIGINS = 6`).
 
 Airports missing from the curated table simply never match a country filter.
 
+## Typing instead of guessing
+
+`resolve_airport(prefix=False)` is exact on purpose: guessing "lond" → LHR silently hides Gatwick
+and Luton. When the text is not exact, `search_airports`/`search_countries` rank city, airport name
+and code matches, and the flow parks in a `choose` step whose keyboard carries `f:pick:<code>`.
+One match is accepted automatically, several become buttons, nothing becomes the old "no conozco
+ese aeropuerto" question. The options live in the draft's memory only, so they are a short-lived
+answer, not state that has to survive a restart.
+
 ## Classic corridors
 
 `corridors.py` holds the overland hops people actually do (Praga–Viena–Budapest, Roma–Florencia–
@@ -256,7 +265,7 @@ Splitting per chat means the watch name rendered in an alert is the human name (
 
 ## Testing strategy
 
-225 tests, no network, no fixtures that drift:
+232 tests, no network, no fixtures that drift:
 
 | Layer | How it is tested |
 |---|---|
