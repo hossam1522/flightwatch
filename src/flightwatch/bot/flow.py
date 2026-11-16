@@ -247,6 +247,8 @@ def to_watch(draft: Draft, *, today: date | None = None) -> Watch:
         trip_days=draft.trip_days,
         providers=("ryanair",),
         market="es-es",
+        # Two offers per search is plenty in a chat; more feels like spam.
+        max_alerts=2,
     )
 
 
