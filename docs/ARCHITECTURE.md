@@ -194,6 +194,13 @@ the return, which is what "lunes a jueves" or "viernes a martes" actually means.
 window question is read as "todo el mes + este presupuesto", so nobody answers a question they were not
 asked.
 
+## The calendar
+
+Telegram has no date picker, so `calendar` step draws one: a seven-column grid of buttons for the
+current month, arrows to move, past days disabled and shown as ·n. Two taps (start, end) set the
+window; picking backwards just sorts the pair. The callback payload is the ISO date, so a restart
+between taps loses only the half-finished selection, not the month.
+
 ## Editing a watch
 
 `/list` → ✏️ asks one question (price, dates or departure days) and rebuilds the watch with
@@ -281,7 +288,7 @@ Splitting per chat means the watch name rendered in an alert is the human name (
 
 ## Testing strategy
 
-244 tests, no network, no fixtures that drift:
+250 tests, no network, no fixtures that drift:
 
 | Layer | How it is tested |
 |---|---|

@@ -228,7 +228,8 @@ What a user sees:
   ¿Desde qué aeropuerto sales?           → Madrid   (or España; "Mal" → buttons)
   ¿Es Málaga (Costa del Sol) (AGP)?      → [Sí, es esa] [No, busco otra]   ← only when it had to guess
   ¿A dónde vamos?  Salida: Madrid ✅     → Roma   (or Italia, or «Donde sea»)
-  ¿Para qué mes?                         → marzo  (or pick from buttons)
+  ¿Para qué mes?                         → marzo · marzo 2027 · 2027-03 · 03/2027
+                                           or the quick months, or 📅 Calendario
   ¿Todo el mes o unos días?              → [Todo el mes] [Primera semana] [Última semana] [Otras fechas]
   ¿Algún día de salida preferido?        → [Cualquier día] [Lun–Jue] [Vie–Lun] [Fin de semana]
   ¿Presupuesto máximo por persona?       → 45
@@ -355,7 +356,7 @@ src/flightwatch/
   publisher.py      daily channel digest: collect, dedupe, render, post
   providers/        ryanair.py, travelpayouts.py, amadeus.py, base.py
   bot/              Telegram bot: api.py, flow.py, storage.py, airports.py, app.py
-tests/              244 tests, fixtures captured from the real API, fake Telegram server
+tests/              250 tests, fixtures captured from the real API, fake Telegram server
 docs/ARCHITECTURE.md
 ```
 
@@ -372,7 +373,7 @@ Most of that 29 MB is the CPython interpreter itself. Requests are sequential on
 ## Development
 
 ```bash
-python -m unittest discover -s tests -t . -v   # 244 tests, no dependencies
+python -m unittest discover -s tests -t . -v   # 250 tests, no dependencies
 ruff check .                                   # lint
 ruff format --check .
 ```
