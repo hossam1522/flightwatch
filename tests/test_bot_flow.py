@@ -190,6 +190,52 @@ class ConversationTest(unittest.TestCase):
         self.assertIsNone(state.return_from)
         self.assertIsNone(flow.to_watch(state, today=self.today).return_from)
 
+    def test_ambiguous_origin_offers_options(self) -> None:
+        state = draft()
+        state, error = flow.apply_text(state, "londr", today=self.today)
+        self.assertIsNone(error)
+        self.assertEqual(state.step, "choose")
+        codes = [code for code, _ in state.options]
+        self.assertIn("LHR", codes)
+        self.assertGreater(len(codes), 1)
+
+        state, error = flow.apply_callback(state, "f:pick:LHR")
+        self.assertIsNone(error)
+        self.assertEqual(state.origin, "LHR")
+        self.assertEqual(state.step, "destination")
+
+    def test_a_country_name_can_be_typed_in_short(self) -> None:
+        state = draft()
+        state, _ = flow.apply_text(state, "madrid", today=self.today)
+        state, error = flow.apply_text(state, "ital", today=self.today)
+        self.assertIsNone(error)
+        self.assertEqual(state.destination_country, "IT")
+        self.assertEqual(state.step, "month")
+
+    def test_another_search_returns_to_the_same_question(self) -> None:
+        state = draft()
+        state, _ = flow.apply_text(state, "londr", today=self.today)
+        state, _ = flow.apply_callback(state, "f:again")
+        self.assertEqual(state.step, "origin")
+        self.assertEqual(state.options, ())
+        state, error = flow.apply_text(state, "madrid", today=self.today)
+        self.assertIsNone(error)
+        self.assertEqual(state.origin, "MAD")
+
+    def test_typing_instead_of_tapping_still_works(self) -> None:
+        state = draft()
+        state, _ = flow.apply_text(state, "londr", today=self.today)
+        state, error = flow.apply_text(state, "madrid", today=self.today)
+        self.assertIsNone(error)
+        self.assertEqual(state.origin, "MAD")
+        self.assertEqual(state.step, "destination")
+
+    def test_unknown_text_still_asks_again(self) -> None:
+        state = draft()
+        state, error = flow.apply_text(state, "zzzz", today=self.today)
+        self.assertIn("No conozco", error or "")
+        self.assertEqual(state.step, "origin")
+
     def test_a_country_as_destination(self) -> None:
         state = draft()
         for text in ("Madrid", "Italia", "marzo", "60"):

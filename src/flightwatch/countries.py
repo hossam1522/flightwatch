@@ -87,6 +87,18 @@ def country_code(text: str) -> str | None:
     return _NAME_INDEX.get(_fold(text))
 
 
+def search_countries(text: str, *, limit: int = 2) -> list[tuple[str, str]]:
+    query = _fold(text)
+    if len(query) < 2:
+        return []
+    hits = [
+        code
+        for code, (name, _airports, aliases) in COUNTRIES.items()
+        if _fold(name).startswith(query) or any(_fold(alias).startswith(query) for alias in aliases)
+    ]
+    return [(code, f"{country_name(code)} · país") for code in hits[:limit]]
+
+
 def country_name(code: str) -> str:
     entry = COUNTRIES.get(code.upper())
     return entry[0] if entry else code.upper()

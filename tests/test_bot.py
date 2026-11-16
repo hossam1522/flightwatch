@@ -145,6 +145,20 @@ class BotTest(unittest.TestCase):
         self.assertEqual(watch.max_price, Decimal("45.00"))
         self.assertIn("guardada", self.fake.last_text().lower())
 
+    def test_search_buttons_through_the_chat(self) -> None:
+        self.say("/new")
+        self.say("londr")
+        self.assertIn("Esto es lo que hay", self.fake.last_text())
+        self.tap("f:pick:LHR")
+        self.say("roma")
+        self.say("marzo")
+        self.say("50")
+        self.tap("f:trip:one")
+        self.tap("save")
+        watch = self.bot.store.watches(CHAT)[0].watch
+        self.assertEqual(watch.origins, ("LHR",))
+        self.assertEqual(watch.destinations, ("FCO",))
+
     def test_country_watch_survives_a_restart(self) -> None:
         self.say("/new")
         self.say("madrid")

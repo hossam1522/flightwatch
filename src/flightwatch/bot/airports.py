@@ -330,14 +330,18 @@ def _build_index() -> None:
 _build_index()
 
 
-def resolve_airport(text: str) -> tuple[str, str] | None:
-    """Return ``(IATA, "City (Airport)")`` for a code, city or airport name."""
+def resolve_airport(text: str, *, prefix: bool = True) -> tuple[str, str] | None:
+    """Return ``(IATA, "City (Airport)")`` for a code, city or airport name.
+
+    With ``prefix=False`` only an exact city, airport or code matches, which is what
+    the chat wants: guessing "lond" → LHR hides Luton and Gatwick.
+    """
     query = _fold(text)
     if not query:
         return None
     code = _INDEX.get(query)
     # Prefix match: "malag" → Málaga; "lond" is ambiguous and gets London.
-    if code is None and len(query) >= 3:
+    if code is None and prefix and len(query) >= 3:
         for key, candidate in _INDEX.items():
             if key.startswith(query):
                 code = candidate
@@ -348,6 +352,32 @@ def resolve_airport(text: str) -> tuple[str, str] | None:
             return upper, upper
         return None
     return code, format_airport(code)
+
+
+def search_airports(text: str, *, limit: int = 8) -> list[tuple[str, str]]:
+    """Ranked matches for a partial query: exact city first, then prefixes, then substrings."""
+    query = _fold(text)
+    if len(query) < 2:
+        return []
+    exact: list[str] = []
+    prefix: list[str] = []
+    substring: list[str] = []
+    for code, (city, airport) in _AIRPORTS.items():
+        city_key = _fold(city)
+        airport_key = _fold(airport) if airport else ""
+        code_key = code.lower()
+        if query in {city_key, code_key, airport_key}:
+            exact.append(code)
+        elif city_key.startswith(query) or code_key.startswith(query):
+            prefix.append(code)
+        elif query in city_key or (airport_key and query in airport_key):
+            substring.append(code)
+    ranked = exact + prefix + substring
+    seen: list[str] = []
+    for code in ranked:
+        if code not in seen:
+            seen.append(code)
+    return [(code, f"{format_airport(code)} · {code}") for code in seen[:limit]]
 
 
 def format_airport(code: str) -> str:

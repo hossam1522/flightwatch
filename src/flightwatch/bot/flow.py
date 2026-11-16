@@ -14,9 +14,15 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from ..corridors import suggest_return
-from ..countries import airports_of, country_code, country_name
+from ..countries import (
+    COUNTRIES,
+    airports_of,
+    country_code,
+    country_name,
+    search_countries,
+)
 from ..models import Watch
-from .airports import format_airport, resolve_airport
+from .airports import format_airport, resolve_airport, search_airports
 
 MONTHS = (
     "ene",
@@ -96,6 +102,10 @@ class Draft:
     trip_days: tuple[int, int] | None = None
     return_from: str | None = None
     return_label: str | None = None
+    # "choose": the typed text matched several places, so we offer buttons.
+    options: tuple[tuple[str, str], ...] = ()
+    choose_target: str | None = None
+    query: str | None = None
 
     @property
     def anywhere(self) -> bool:
@@ -115,10 +125,14 @@ def prompt(draft: Draft) -> str:
     if draft.step == "origin":
         return (
             "¿Desde qué aeropuerto sales?\n"
-            "Escríbelo como quieras: <b>Madrid</b>, <b>MAD</b>, <b>Málaga</b>…"
+            "Escríbelo como quieras: <b>Madrid</b>, <b>MAD</b>, <b>Málaga</b>, o un país "
+            "(<b>España</b>). Si escribes a medias, te enseño lo que hay."
         )
     if draft.step == "destination":
-        return "¿A dónde vamos?\nUna ciudad o código (<b>Roma</b>, <b>FCO</b>) o pulsa «Donde sea»."
+        return (
+            "¿A dónde vamos?\nUna ciudad o código (<b>Roma</b>, <b>FCO</b>), un país "
+            "(<b>Italia</b>) o pulsa «Donde sea». Con media palabra te enseño opciones."
+        )
     if draft.step == "month":
         return (
             "¿Para qué mes?\n"
@@ -139,6 +153,8 @@ def prompt(draft: Draft) -> str:
         )
     if draft.step == "return_city":
         return "¿Desde qué aeropuerto vuelves? Escríbelo: <b>Milán</b>, <b>MXP</b>…"
+    if draft.step == "choose":
+        return f"No tengo «{draft.query}» tal cual. Esto es lo que hay:"
     return summary(draft)
 
 
@@ -159,6 +175,11 @@ def keyboard(draft: Draft, *, today: date | None = None) -> list[list[tuple[str,
             [("3-5 noches", "f:trip:3-5")],
             [("6-8 noches", "f:trip:6-8")],
         ]
+    if draft.step == "choose":
+        rows = [[(label, f"f:pick:{code}")] for code, label in draft.options]
+        rows.append([("✏️ Otra búsqueda", "f:again")])
+        return rows
+
     if draft.step == "return_from":
         rows = [[("↩️ Vuelvo al mismo", "f:return_same")]]
         for code, label in suggest_return(draft.destination or "", limit=3):
@@ -177,18 +198,31 @@ def apply_text(draft: Draft, text: str, *, today: date | None = None) -> tuple[D
     if _fold(raw) in CANCEL_WORDS:
         return draft, "cancel"
 
+    if draft.step == "choose":
+        target = draft.choose_target or "origin"
+        draft.step, draft.options, draft.choose_target = target, (), None
+        return apply_text(draft, text, today=today)
+
     if draft.step == "origin":
         code, label = _resolve(raw)
         if code is not None:
-            draft.origin, draft.origin_codes = code, (code,)
-            draft.origin_label, draft.step = label, "destination"
+            _set_origin(draft, code, label)
             return draft, None
         country = country_code(raw)
         if country:
-            codes = airports_of(country, limit=4)
-            draft.origin, draft.origin_codes = codes[0], codes
-            draft.origin_label = f"{country_name(country)} ({', '.join(codes)})"
-            draft.step = "destination"
+            _set_country_origin(draft, country)
+            return draft, None
+        options = _place_options(raw)
+        if len(options) == 1:
+            code, label = options[0]
+            if code in COUNTRIES:
+                _set_country_origin(draft, code)
+            else:
+                _set_origin(draft, code, format_airport(code))
+            return draft, None
+        if options:
+            draft.step, draft.choose_target, draft.query = "choose", "origin", raw
+            draft.options = options
             return draft, None
         return (
             draft,
@@ -203,11 +237,21 @@ def apply_text(draft: Draft, text: str, *, today: date | None = None) -> tuple[D
             return draft, None
         country = country_code(raw)
         if country:
-            draft.destination, draft.destination_country = None, country
-            draft.destination_label, draft.step = country_name(country), "month"
+            _set_country_destination(draft, country)
             return draft, None
         code, label = _resolve(raw)
         if code is None:
+            options = _place_options(raw)
+            if len(options) == 1:
+                picked, _ = options[0]
+                if picked in COUNTRIES:
+                    _set_country_destination(draft, picked)
+                    return draft, None
+                code, label = picked, format_airport(picked)
+            elif options:
+                draft.step, draft.choose_target, draft.query = "choose", "destination", raw
+                draft.options = options
+                return draft, None
             return (
                 draft,
                 "No conozco ese destino. Prueba con la ciudad (Roma) o el código (FCO), "
@@ -215,8 +259,7 @@ def apply_text(draft: Draft, text: str, *, today: date | None = None) -> tuple[D
             )
         if code in (draft.origin_codes or (draft.origin,)):
             return draft, "Origen y destino son el mismo aeropuerto. Dime otro destino."
-        draft.destination, draft.destination_country = code, None
-        draft.destination_label, draft.step = label, "month"
+        _set_destination(draft, code, label)
         return draft, None
 
     if draft.step == "month":
@@ -278,6 +321,30 @@ def apply_callback(draft: Draft, data: str) -> tuple[Draft, str | None]:
             draft.step = "return_from"
         else:
             draft.step = "confirm"
+        return draft, None
+
+    if data.startswith("pick:") and draft.step == "choose":
+        code = data.split(":", 1)[1].upper()
+        target = draft.choose_target or "origin"
+        draft.options, draft.choose_target, draft.query = (), None, None
+        if target == "origin":
+            if code in COUNTRIES:
+                _set_country_origin(draft, code)
+            else:
+                _set_origin(draft, code, format_airport(code))
+        else:
+            if code in COUNTRIES:
+                _set_country_destination(draft, code)
+            elif code in (draft.origin_codes or (draft.origin,)):
+                draft.step = "choose"
+                return draft, "Ese es el aeropuerto de salida. Elige otro destino."
+            else:
+                _set_destination(draft, code, format_airport(code))
+        return draft, None
+
+    if data == "again" and draft.step == "choose":
+        draft.step = draft.choose_target or "origin"
+        draft.options, draft.choose_target, draft.query = (), None, None
         return draft, None
 
     if data.startswith("return:") and draft.step == "return_from":
@@ -414,8 +481,41 @@ def parse_price(text: str) -> tuple[Decimal | None, str | None]:
     return amount.quantize(Decimal("0.01")), None
 
 
+def _place_options(text: str) -> tuple[tuple[str, str], ...]:
+    """Countries first (a whole country is a big win), then the airports that match."""
+    countries = search_countries(text, limit=2)
+    airports = search_airports(text, limit=8 - len(countries))
+    return tuple(countries + airports)
+
+
+def _set_origin(draft: Draft, code: str, label: str) -> None:
+    draft.origin, draft.origin_codes = code, (code,)
+    draft.origin_label, draft.step = label, "destination"
+    draft.options, draft.query = (), None
+
+
+def _set_country_origin(draft: Draft, country: str) -> None:
+    codes = airports_of(country, limit=4)
+    draft.origin, draft.origin_codes = codes[0], codes
+    draft.origin_label = f"{country_name(country)} ({', '.join(codes)})"
+    draft.step = "destination"
+    draft.options, draft.query = (), None
+
+
+def _set_destination(draft: Draft, code: str, label: str) -> None:
+    draft.destination, draft.destination_country = code, None
+    draft.destination_label, draft.step = label, "month"
+    draft.options, draft.query = (), None
+
+
+def _set_country_destination(draft: Draft, country: str) -> None:
+    draft.destination, draft.destination_country = None, country
+    draft.destination_label, draft.step = country_name(country), "month"
+    draft.options, draft.query = (), None
+
+
 def _resolve(text: str) -> tuple[str | None, str | None]:
-    result = resolve_airport(text)
+    result = resolve_airport(text, prefix=False)
     if result is None:
         return None, None
     return result
