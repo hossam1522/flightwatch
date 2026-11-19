@@ -10,7 +10,12 @@ from .travelpayouts import TravelpayoutsProvider
 
 PROVIDERS: dict[str, type[Provider]] = {
     provider.name: provider
-    for provider in (RyanairProvider, TravelpayoutsProvider, AmadeusProvider)
+    for provider in (
+        RyanairProvider,
+        TravelpayoutsProvider,
+        AmadeusProvider,
+        GoogleFlightsProvider,
+    )
 }
 
 
