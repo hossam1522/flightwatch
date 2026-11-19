@@ -194,16 +194,6 @@ class Bot:
     def stop(self) -> None:
         self._stop.set()
 
-    def _start_watchdog(self) -> None:
-        """If polling and the scheduler both go quiet, say so instead of rotting."""
-        admin = self.env.get("ADMIN_CHAT_ID", "").strip()
-        if not admin:
-            return
-        self._watchdog_thread = threading.Thread(
-            target=self._watchdog, name="flightwatch-watchdog", daemon=True
-        )
-        self._watchdog_thread.start()
-
     def _watchdog(self) -> None:
         admin = self.env.get("ADMIN_CHAT_ID", "").strip()
         last_alarm = 0.0
@@ -229,22 +219,6 @@ class Bot:
             target=self._watchdog, name="flightwatch-watchdog", daemon=True
         )
         self._watchdog_thread.start()
-
-    def _watchdog(self) -> None:
-        admin = self.env.get("ADMIN_CHAT_ID", "").strip()
-        last_alarm = 0.0
-        while not self._stop.is_set():
-            quiet = time.monotonic() - self._last_activity
-            if quiet > self._stale_seconds and time.monotonic() - last_alarm > 3600:
-                log.error("watchdog: %.0fs without activity", quiet)
-                self._say(
-                    admin,
-                    f"🚨 El bot lleva {int(quiet // 60)} min sin actividad. "
-                    "Revisa el contenedor o el token.",
-                    html=False,
-                )
-                last_alarm = time.monotonic()
-            self._stop.wait(60)
 
     def _scheduler(self) -> None:
         while not self._stop.is_set():
