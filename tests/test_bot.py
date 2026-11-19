@@ -520,7 +520,18 @@ class BotTest(unittest.TestCase):
 
         self.fake.clear()
         self.say("/check")
-        self.assertIn("Sin novedades", self.fake.last_text())
+        # Repetir la búsqueda no alerta otra vez, pero sí enseña lo que sigue en pie.
+        self.assertNotIn("💸", self.fake.last_text())
+        self.assertIn("Ahora mismo", self.fake.last_text())
+        self.assertIn("39,99", self.fake.last_text())
+        self.assertIn("te lo envié", self.fake.last_text())
+
+    def test_the_snapshot_marks_what_is_new(self) -> None:
+        self.seed_watch()
+        self.fake.clear()
+        self.bot._snapshot(CHAT, [stored.watch for stored in self.bot.store.watches(CHAT)])
+        self.assertIn("🆕", self.fake.last_text())
+        self.assertNotIn("te lo envié", self.fake.last_text())
 
     def test_check_without_watches(self) -> None:
         self.say("/check")

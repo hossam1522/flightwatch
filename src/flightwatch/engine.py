@@ -210,6 +210,17 @@ def reachable(watch: Watch, today: date) -> bool:
     return watch.date_from <= today + timedelta(days=PROVIDER_HORIZON_DAYS)
 
 
+def current(watch: Watch, *, env: Mapping[str, str] | None = None) -> tuple[list[Fare], list[str]]:
+    """Every fare on offer right now for ``watch``, with no alert decisions at all.
+
+    The bot uses it to answer "what is there today?" after a run: the engine only
+    speaks about new fares, which leaves a silent chat when nothing changed.
+    """
+    if watch.legs:
+        return _collect_multi_city(watch, env=env)
+    return _collect(watch, env=env)
+
+
 def _collect(watch: Watch, *, env: Mapping[str, str] | None) -> tuple[list[Fare], list[str]]:
     """Ask every provider in the watch; a failing provider is data, not a crash."""
     fares: list[Fare] = []

@@ -12,17 +12,19 @@ import os
 import secrets
 import threading
 import time
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from html import escape
 from pathlib import Path
 from typing import Any
 
-from .. import __version__
+from .. import __version__, engine
 from ..config import Config
 from ..engine import RunResult, reachable
 from ..engine import run as run_engine
-from ..models import Watch
+from ..models import Fare, Watch
 from ..notify import Transport
 from ..providers import PROVIDERS
 from ..store import Store
@@ -48,6 +50,8 @@ COMMANDS: list[tuple[str, str]] = [
 WELCOME = """👋 <b>FlightWatch</b>
 
 Vigilo vuelos por ti y te escribo aquí cuando aparece una tarifa que encaja con lo que pediste.
+Si quieres ver lo que hay ahora, pulsa «🔎 Ahora» o /check: te enseño
+todo lo que encaja, sea nuevo o no.
 
 <b>Cómo funciona</b>
 1. /new → origen, destino, mes y presupuesto
@@ -66,6 +70,7 @@ HELP = """<b>Crear</b>
 · Ida y vuelta en triángulo: llegas a Roma y vuelves desde Milán.
 
 <b>Gestionar</b>
+/check — buscar ya y ver todo lo que encaja ahora (nuevo o repetido)
 /list — ver, pausar, buscar, editar o borrar
   · ✏️ Editar cambia precio, fechas o días sin crear otra alerta
   · /historial 3 — precios guardados y mínimo de la alerta 3
@@ -338,6 +343,11 @@ class Bot:
 
         if data == "nav:new":
             self._start_new(chat_id)
+            return
+        if data == "nav:now":
+            self._snapshot(
+                chat_id, [stored.watch for stored in self.store.watches(chat_id, active_only=True)]
+            )
             return
         if data == "nav:list":
             self._list(chat_id)
@@ -853,13 +863,61 @@ class Bot:
         self._say(chat_id, "🔍 Buscando…")
         result = self._run(chat_id, watches)
         self.store.mark_run(chat_id)
-        if not result.alerts:
-            lines = [f"Sin novedades ahora mismo ({result.fares_seen} tarifas revisadas)."]
-            if result.errors:
-                lines.append("⚠️ " + "\n⚠️ ".join(result.errors[:3]))
-            self._say(chat_id, "\n".join(lines))
-        elif result.alerts:
-            self._say(chat_id, "Búsqueda terminada. Arriba tienes lo que he encontrado.")
+        if result.alerts:
+            self._say(chat_id, "Lo nuevo, arriba. Y esto es todo lo que encaja ahora mismo:")
+        self._snapshot(chat_id, watches, errors=result.errors)
+
+    MAX_SNAPSHOT = 4
+
+    def _snapshot(self, chat_id: int, watches: list[Watch], *, errors: Sequence[str] = ()) -> None:
+        """Every fare that fits right now, new or not, marked with what we already said."""
+        database = self.store.chat_db(chat_id)
+        rows: list[tuple[Watch, Fare, tuple[Decimal, datetime] | None]] = []
+        problems = list(errors)
+        with Store(database) as store:
+            for watch in watches:
+                fares, failed = engine.current(watch, env=self.env)
+                problems.extend(failed)
+                matches = [fare for fare in fares if watch.allows(fare)]
+                matches.sort(key=lambda fare: (fare.price, fare.departure))
+                seen: set[tuple[object, ...]] = set()
+                for fare in matches:
+                    key = (fare.departure, fare.return_date, fare.price, fare.provider)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    rows.append((watch, fare, store.last_alert(watch.name, fare)))
+                    if len([row for row in rows if row[0] is watch]) >= self.MAX_SNAPSHOT:
+                        break
+        if not rows:
+            lines = ["🔎 <b>Ahora mismo</b>", "", "Nada encaja con tus alertas en este momento."]
+        else:
+            lines = ["🔎 <b>Ahora mismo</b>", ""]
+            current_watch: Watch | None = None
+            for watch, fare, previous in rows:
+                if watch is not current_watch:
+                    lines.append(f"▸ <b>{escape(watch.name)}</b>")
+                    current_watch = watch
+                trip = f"{fare.departure:%d/%m}"
+                if fare.return_date:
+                    trip += f" → {fare.return_date:%d/%m}"
+                if previous is None:
+                    lines.append(f"🆕 {trip} · {flow.fmt_price(fare.price)} · {fare.provider}")
+                else:
+                    when = previous[1]
+                    lines.append(
+                        f"✅ {trip} · {flow.fmt_price(fare.price)} · {fare.provider}"
+                        f" · te lo envié el {when:%d/%m}"
+                    )
+        if problems:
+            lines.append("")
+            lines.extend("⚠️ " + problem for problem in problems[:2])
+        self._say(
+            chat_id,
+            "\n".join(lines),
+            keyboard=[[("📋 Mis alertas", "nav:list"), ("➕ Nueva alerta", "nav:new")]],
+            html=True,
+        )
 
     # -- commands ----------------------------------------------------------
     def _command(self, chat_id: int, command: str, argument: str) -> None:
@@ -870,7 +928,10 @@ class Bot:
             self._say(
                 chat_id,
                 WELCOME.format(interval=self.store.interval(chat_id)),
-                keyboard=[[("➕ Nueva alerta", "nav:new"), ("📋 Mis alertas", "nav:list")]],
+                keyboard=[
+                    [("➕ Nueva alerta", "nav:new"), ("📋 Mis alertas", "nav:list")],
+                    [("🔎 Ahora", "nav:now")],
+                ],
                 html=True,
             )
         elif command == "/help":
