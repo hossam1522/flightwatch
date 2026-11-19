@@ -18,7 +18,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from .. import __version__, publisher
+from .. import __version__
 from ..config import Config
 from ..engine import RunResult
 from ..engine import run as run_engine
@@ -162,7 +162,6 @@ class Bot:
             target=self._scheduler, name="flightwatch-scheduler", daemon=True
         )
         self._scheduler_thread.start()
-        self._start_channel()
         self._start_watchdog()
 
         offset: int | None = None
@@ -219,24 +218,31 @@ class Bot:
                 last_alarm = time.monotonic()
             self._stop.wait(60)
 
-    def _start_channel(self) -> None:
-        """Daily deals digest, when a public channel is configured."""
-        if not publisher.enabled(self.env):
+    def _start_watchdog(self) -> None:
+        """If polling and the scheduler both go quiet, say so instead of rotting."""
+        admin = self.env.get("ADMIN_CHAT_ID", "").strip()
+        if not admin:
             return
-        threading.Thread(
-            target=publisher.run_daily,
-            args=(self.api, self.env["CHANNEL_ID"]),
-            kwargs={
-                "data_dir": self.data_dir,
-                "env": self.env,
-                "hour": int(self.env.get("CHANNEL_HOUR", 9)),
-                "stop": self._stop,
-                "admin_chat": self.env.get("ADMIN_CHAT_ID") or None,
-            },
-            name="flightwatch-channel",
-            daemon=True,
-        ).start()
-        log.info("channel publisher on for %s", self.env["CHANNEL_ID"])
+        self._watchdog_thread = threading.Thread(
+            target=self._watchdog, name="flightwatch-watchdog", daemon=True
+        )
+        self._watchdog_thread.start()
+
+    def _watchdog(self) -> None:
+        admin = self.env.get("ADMIN_CHAT_ID", "").strip()
+        last_alarm = 0.0
+        while not self._stop.is_set():
+            quiet = time.monotonic() - self._last_activity
+            if quiet > self._stale_seconds and time.monotonic() - last_alarm > 3600:
+                log.error("watchdog: %.0fs without activity", quiet)
+                self._say(
+                    admin,
+                    f"🚨 El bot lleva {int(quiet // 60)} min sin actividad. "
+                    "Revisa el contenedor o el token.",
+                    html=False,
+                )
+                last_alarm = time.monotonic()
+            self._stop.wait(60)
 
     def _scheduler(self) -> None:
         while not self._stop.is_set():

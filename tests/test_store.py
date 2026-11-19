@@ -99,7 +99,6 @@ if __name__ == "__main__":
 class SchemaVersionTest(unittest.TestCase):
     def test_databases_record_their_version(self) -> None:
         from flightwatch.bot.storage import BotStore
-        from flightwatch.publisher import ChannelStore
 
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -109,6 +108,3 @@ class SchemaVersionTest(unittest.TestCase):
 
             bot = BotStore(root / "bot.sqlite3")
             self.assertEqual(bot.schema_version(), 2)
-
-            channel = ChannelStore(root / "channel.sqlite3")
-            self.assertEqual(channel.schema_version(), 1)

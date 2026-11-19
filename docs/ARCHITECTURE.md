@@ -240,28 +240,6 @@ from a config trick into a suggestion. The list is data, not logic: adding a cor
 - `Fare.return_origin` carries the airport the inbound leaves from; `Watch.allows()` rejects fares whose return leg does not start there, and the alert renders "↩️ vuelta desde MXP".
 - The total is the sum of two real fares, not a quoted open-jaw itinerary: the booking link opens the outbound search so the user confirms both legs.
 
-## The channel publisher
-
-`publisher.py` is a third front-end: no watches, no users, just "what is cheap from these airports right now".
-
-```
-CHANNEL_ORIGINS ──▶ collect()   per origin: providers → best fare per destination
-                       │
-                       ▼
-                  ChannelStore.recently_posted()  ← posted(identity, price, posted_at)
-                       │
-                       ▼
-                  with_links()   affiliate link if the API gave one, else a search link
-                       │
-                       ▼
-                  render() → Telegram channel (HTML, <a href>)
-```
-
-- **Dedupe is per itinerary and 7 days.** A route/date already posted is not repeated, which is what keeps a daily channel from becoming noise.
-- **Two link modes.** `CHANNEL_LINK_MODE=affiliate` (default) attributes every deal with `marker.subid`; `provider` links to exactly the fare quoted. Ryanair pays nothing either way.
-- **Slots, not a single hour.** `CHANNEL_SLOTS=9,14,20` publishes once per slot; `meta.slot:<date>:<hour>` guarantees exactly one post per slot even across container restarts.
-- **Two kinds of deal.** `CHANNEL_TRIP=mixed` alternates one-way "anywhere" digests with return trips, which use a rotating shortlist of leisure destinations (return-trip searches need a destination to exist at all).
-
 ## The Telegram bot
 
 `flightwatch bot` is a second front-end over the same engine — not a fork of it. It adds three modules and reuses everything else.

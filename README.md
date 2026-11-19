@@ -173,19 +173,6 @@ Unknown keys are a hard error, with a suggestion: `maxprice` → *"did you mean 
 
 Adding a provider is one file and one registry line — see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#adding-a-provider).
 
-**Getting paid: Partner ID (the old "marker").** Travelpayouts assigns it automatically when you sign up — no creation needed — and shows it in the lower-left corner of the dashboard. Set it as `TRAVELPAYOUTS_MARKER` and every alert link carries it, so a booking within the 30-day cookie window is credited to you:
-
-```bash
-export TRAVELPAYOUTS_MARKER=123456
-export TRAVELPAYOUTS_SUBID=telegram_bot   # optional: "marker=123456.telegram_bot"
-```
-
-The SubID splits statistics by surface (`telegram_bot`, `channel`, `web`), and only letters, digits and `_` are allowed. Without the marker the links work but nobody gets paid.
-
-**What Travelpayouts data is (and isn't).** It is Aviasales' own cache of fares its users found in the last few days (2–7 day TTL), for any airline, plus the agency that found them — the `gate` field (`Kiwi.com`, `Clickavia`, `Tickets`…), which the alert shows as "vía Kiwi.com". It is **not** Skyscanner's or Kiwi's inventory: those are separate metasearch engines with partner-only APIs. "Anywhere" works, but only near-term (roughly the next weeks), because that is all the cache holds; for a future month pick a destination or let Ryanair handle it. Token: `travelpayouts.com` → profile → API token.
-
-## Notifications
-
 Set whichever you want; every configured channel gets the alert, and one failing channel never blocks the others.
 
 | Channel | Environment |
@@ -260,51 +247,6 @@ Design notes that matter when you self-host it:
 - **Sharing.** `/list` → 🔗 creates `t.me/<bot>?start=w_<token>`; whoever opens it gets a copy of the watch in their own chat, with no access to yours.
 - **Health and watchdogs.** `flightwatch healthcheck` is the Docker `HEALTHCHECK`; if polling and the scheduler both go quiet for `WATCHDOG_STALE_SECONDS` (900 by default), the admin chat gets a message.
 
-## Using this commercially
-
-The code is MIT; the **data** is not yours to resell. Every provider declares a licence, and `FLIGHTWATCH_MODE=commercial` runs only the ones that allow it:
-
-| Provider | Licence | What it means for a paid product |
-|---|---|---|
-| `travelpayouts` | official — affiliate programme | Allowed. Set `TRAVELPAYOUTS_MARKER` so the deep links carry your partner id and you get paid for the booking. |
-| `amadeus` | official — enterprise contract | Fine with a contract; Self-Service signups closed in 2026. |
-| `ryanair` | unofficial | A public endpoint of ryanair.com with **no licence for redistribution**. Personal use only: commercial mode skips it and says so. |
-
-```bash
-FLIGHTWATCH_MODE=commercial flightwatch providers   # ryanair shows as "blocked"
-FLIGHTWATCH_MODE=commercial flightwatch check        # ryanair is skipped, travelpayouts runs
-```
-
-If you ever want to charge for this, the honest ladder is:
-
-1. **Travelpayouts affiliate** — free, legal today, monetises through deep links.
-2. **Skyscanner Partner API or Kiwi.com affiliate** — require an application and come with display/attribution rules; this is the step that gets you live inventory instead of a cache.
-3. **Never scrape Google Flights or Skyscanner HTML.** It breaks weekly, it violates their terms, and it is the first thing a store review or a lawyer looks at.
-
-Two things to plan before charging: price freshness (a cached fare can be gone — say "precio orientativo" and show when it was found) and a privacy policy once you store users.
-
-## Public channel: general deals, not private watches
-
-The bot answers one person; a channel builds an audience. `flightwatch publish` posts a daily digest of the cheapest fares from the airports you pick — general "from Madrid this week: Porto €19" deals, not anybody's watches.
-
-```bash
-export CHANNEL_ID=@alabaja_chollos     # create a public channel, add the bot as admin
-export CHANNEL_ORIGINS=MAD,AGP,SVQ     # airports to scan
-export CHANNEL_SLOTS=9,14,20           # publish up to three times a day
-export CHANNEL_TRIP=mixed              # alternate one-way deals and return trips
-export TRAVELPAYOUTS_MARKER=806700     # your Partner ID
-export TRAVELPAYOUTS_SUBID=canal       # so channel clicks are reported separately
-
-flightwatch publish --dry-run          # print today's digest
-flightwatch publish                    # post it
-```
-
-Promote with a tracked deep link: `t.me/AlaBajaBot?start=tiktok` stores the source on the user, and `/stats` (only for `ADMIN_CHAT_ID`) shows users per source, so you know which placement actually works.
-
-The bot process publishes on its own once `CHANNEL_ID` exists (no cron needed): one message per slot, alternating one-way deals and return trips when `CHANNEL_TRIP=mixed`, with a rotating shortlist of leisure destinations for the return-trip slot. Every deal carries an attributed link (`marker.subid`), anything posted in the last 7 days is not repeated, and each post ends with "precios vistos hoy, sujetos a disponibilidad".
-
-Two honest notes. **Ryanair pays no commission**, so a Ryanair deal earns nothing directly; its link goes to an Aviasales search carrying your marker and only earns if Aviasales sells that route with another airline. And **a channel without an audience earns nothing**, so treat it as publishing: frequency, tone and real deals matter more than the code.
-
 ## Run it for free, every hour
 
 1. Fork the repo.
@@ -336,7 +278,6 @@ flightwatch providers                what each source needs
 flightwatch doctor [--live]          validate config, state and channels
 flightwatch test-notify              send a sample alert
 flightwatch bot [--data-dir DIR] [--interval 120] [--once]
-flightwatch publish [--dry-run] [--origins MAD,AGP] [--per-origin 2]
 ```
 
 | Exit code | Meaning |
@@ -358,7 +299,6 @@ src/flightwatch/
   engine.py         fetch → filter → rank → decide → notify → record
   store.py          SQLite: fares, alerts, runs
   notify.py         plain-text rendering (EN/ES), chunking, channel fan-out
-  publisher.py      daily channel digest: collect, dedupe, render, post
   providers/        ryanair.py, travelpayouts.py, amadeus.py, base.py
   cache.py          TTL cache shared by every chat (provider answers, 15 min)
   weekdays.py       "lun-jue", "finde", "vie-lun" — ranges that wrap midnight
