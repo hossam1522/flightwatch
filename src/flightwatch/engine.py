@@ -11,7 +11,7 @@ import logging
 import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from . import cache
 from .config import Config
@@ -21,6 +21,9 @@ from .providers import PROVIDERS, Provider
 from .store import Store, utcnow
 
 log = logging.getLogger(__name__)
+
+# Calendars do not go further than a year; asking beyond it is wasted requests.
+PROVIDER_HORIZON_DAYS = 330
 
 
 @dataclass(slots=True)
@@ -64,6 +67,9 @@ def run(
 
     try:
         for watch in watches:
+            if not reachable(watch, started.date()):
+                log.info("skipping %s: window outside the providers' horizon", watch.name)
+                continue
             log.info("watching %s (%s)", watch.name, watch.route_label)
             fares, errors = _collect(watch, env=env)
             result.fares_seen += len(fares)
@@ -130,6 +136,13 @@ def commercial_mode(env: Mapping[str, str] | None = None) -> bool:
     """``FLIGHTWATCH_MODE=commercial`` restricts runs to licensed sources."""
     source = env if env is not None else os.environ
     return source.get("FLIGHTWATCH_MODE", "personal").strip().lower() == "commercial"
+
+
+def reachable(watch: Watch, today: date) -> bool:
+    """False when no provider can possibly answer: past window or too far ahead."""
+    if watch.date_to < today:
+        return False
+    return watch.date_from <= today + timedelta(days=PROVIDER_HORIZON_DAYS)
 
 
 def _collect(watch: Watch, *, env: Mapping[str, str] | None) -> tuple[list[Fare], list[str]]:

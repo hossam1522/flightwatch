@@ -260,7 +260,8 @@ class TravelpayoutsTest(unittest.TestCase):
             "flightwatch.net.get_json", side_effect=routing(**{"grouped_prices": payload})
         ) as mocked:
             fares = self.provider().search(watch)
-        self.assertIn("/aviasales/v3/grouped_prices", mocked.call_args.args[0])
+        urls = [call.args[0] for call in mocked.call_args_list]
+        self.assertTrue(any("/aviasales/v3/grouped_prices" in url for url in urls), urls)
         self.assertEqual(mocked.call_args.kwargs["params"]["one_way"], "false")
         self.assertEqual(len(fares), len(payload["data"]))
         self.assertTrue(all(fare.return_date for fare in fares))
@@ -332,7 +333,7 @@ class TravelpayoutsTest(unittest.TestCase):
         )
         with patch("flightwatch.net.get_json", side_effect=responses) as mocked:
             fares = self.provider().search(watch)
-        self.assertEqual(mocked.call_count, 3)
+        self.assertEqual(mocked.call_count, 4)  # grouped, month-matrix, cheap, prices_for_dates
         self.assertTrue(fares)
 
     def test_anywhere_uses_city_directions(self) -> None:

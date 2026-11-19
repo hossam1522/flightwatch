@@ -24,8 +24,10 @@ class FakeRyanair(Provider):
     name = "ryanair"
     fares: list[Fare] = []
     error: Exception | None = None
+    calls = 0
 
     def search(self, watch):  # noqa: ARG002 - the test decides what exists
+        type(self).calls += 1
         if type(self).error is not None:
             raise type(self).error
         return list(type(self).fares)
@@ -44,6 +46,7 @@ class BotTest(unittest.TestCase):
         from flightwatch import cache
 
         cache.clear()
+        FakeRyanair.calls = 0
         FakeRyanair.fares = [cheap_fare()]
         FakeRyanair.error = None
         self.fake = FakeTelegram().start()
@@ -342,6 +345,45 @@ class BotTest(unittest.TestCase):
         self.assertIn(start.month, {int(month.split("-")[1]), 12})
         self.assertEqual((end - start).days, 7)
         self.assertIsNone(self.bot._parse_dates("cuando sea"))
+
+    def test_checks_run_at_night_by_default(self) -> None:
+        from datetime import datetime
+
+        self.seed_watch()
+        self.assertTrue(self.bot._checks_at_night)
+        self.assertEqual(self.bot.run_due_chats(now=datetime(2026, 1, 1, 3, 0)), 1)
+
+    def test_night_checks_can_be_disabled(self) -> None:
+        from datetime import datetime
+
+        from flightwatch.bot.app import Bot
+
+        bot = Bot(
+            api=self.api,
+            data_dir=self._tmp.name,
+            interval_minutes=120,
+            env={"CACHE_TTL_SECONDS": "0", "CHECK_AT_NIGHT": "0"},
+        )
+        bot.store.add_watch(CHAT, self.seed_watch())
+        bot.quiet = (0, 23)
+        self.assertEqual(bot.run_due_chats(now=datetime(2026, 1, 1, 3, 0)), 0)
+
+    def test_an_expired_watch_is_not_queried(self) -> None:
+        from datetime import datetime
+
+        expired = Watch(
+            name="viejo",
+            origins=("MAD",),
+            destinations=("FCO",),
+            date_from=date(2025, 1, 1),
+            date_to=date(2025, 2, 1),
+            providers=("ryanair",),
+        )
+        self.bot.store.add_watch(CHAT, expired)
+        FakeRyanair.calls = 0
+        ran = self.bot.run_due_chats(now=datetime(2026, 1, 1, 12, 0))
+        self.assertEqual(ran, 0)
+        self.assertEqual(FakeRyanair.calls, 0)
 
     def test_quiet_hours_mute_instead_of_delaying(self) -> None:
         self.bot.quiet = (0, 23)  # quiet almost all day, i.e. definitely now

@@ -91,6 +91,7 @@ class TravelpayoutsProvider(Provider):
                 found = self._month_matrix(origin, destination, month, watch, token)
             if not found:
                 found = self._cheap(origin, destination, month, watch, token)
+            found.extend(self._prices_for_dates(origin, destination, month, watch, token))
             fares.extend(found)
         return fares
 
@@ -117,6 +118,42 @@ class TravelpayoutsProvider(Provider):
                 continue
             fare = self._fare_from(item, origin, destination, watch, fallback_day=day)
             if fare is not None:
+                fares.append(fare)
+        return fares
+
+    def _prices_for_dates(
+        self, origin: str, destination: str, month: date, watch: Watch, token: str
+    ) -> list[Fare]:
+        """Second opinion per route: includes connections and paginates 100 at a time.
+
+        `grouped_prices` returns the cheapest of each day; this endpoint returns
+        individual offers, so a cheap itinerary with a stop shows up even when the
+        direct flight of that day is expensive.
+        """
+        payload = self._get(
+            "/aviasales/v3/prices_for_dates",
+            {
+                "origin": origin,
+                "destination": destination,
+                "departure_at": month.strftime("%Y-%m"),
+                "one_way": "true" if not watch.round_trip else "false",
+                "currency": watch.currency.lower(),
+                "sorting": "price",
+                "direct": "false",
+                "limit": 100,
+                "page": 1,
+                "token": token,
+            },
+        )
+        rows = payload.get("data")
+        if not isinstance(rows, list):
+            return []
+        fares: list[Fare] = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            fare = self._fare_from(row, origin, destination, watch)
+            if fare is not None and _in_window(fare, watch):
                 fares.append(fare)
         return fares
 

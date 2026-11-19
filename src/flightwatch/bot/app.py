@@ -20,7 +20,7 @@ from typing import Any
 
 from .. import __version__
 from ..config import Config
-from ..engine import RunResult
+from ..engine import RunResult, reachable
 from ..engine import run as run_engine
 from ..models import Watch
 from ..notify import Transport
@@ -143,6 +143,8 @@ class Bot:
         self._last_activity = time.monotonic()
         self._watchdog_thread: threading.Thread | None = None
         self._stale_seconds = int(self.env.get("WATCHDOG_STALE_SECONDS", "900") or 900)
+        # Night checks stay on by default: a 4 a.m. fare can be gone by 9.
+        self._checks_at_night = self.env.get("CHECK_AT_NIGHT", "1").strip() != "0"
         self.quiet = parse_quiet_hours(self.env.get("QUIET_HOURS", ""))
         self.username: str | None = self.env.get("BOT_USERNAME") or None
 
@@ -272,11 +274,21 @@ class Bot:
     # -- scheduling --------------------------------------------------------
     def run_due_chats(self, *, now: Any = None, force: bool = False) -> int:
         """Check every chat whose interval elapsed. Returns how many ran."""
+        if not force and not self._checks_at_night and quiet_now(self.quiet, now=now):
+            # Overnight fares barely move; the morning pass catches anything new.
+            log.info("night window: scheduled checks paused")
+            return 0
         chats = self.store.chats() if force else self.store.due_chats(now=now)
         ran = 0
         for chat_id in chats:
             watches = [stored.watch for stored in self.store.watches(chat_id, active_only=True)]
             if not watches:
+                continue
+            watches = [watch for watch in watches if reachable(watch, date.today())]
+            if not watches:
+                # Nothing to ask anyone: no requests, no database work.
+                self.store.mark_run(chat_id)
+                log.info("chat %s: every watch is out of range, skipped", chat_id)
                 continue
             result = self._run(chat_id, watches)
             self.store.mark_run(chat_id)
