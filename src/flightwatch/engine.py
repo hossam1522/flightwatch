@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 
 from . import cache
@@ -67,6 +67,23 @@ def run(
 
     try:
         for watch in watches:
+            if watch.legs:
+                if not reachable(watch, started.date()):
+                    log.info("skipping %s: window outside the providers' horizon", watch.name)
+                    continue
+                log.info("multi-city %s (%s)", watch.name, watch.route_label)
+                combined, leg_errors = _collect_multi_city(watch, env=env)
+                result.fares_seen += len(combined)
+                result.errors.extend(leg_errors)
+                matching = [fare for fare in combined if watch.allows(fare)]
+                if matching:
+                    store.record_fares(watch.name, matching, now=started)
+                    log.info("  combined itinerary: %s", matching[0].note)
+                for fare in _rank(matching)[: watch.max_alerts]:
+                    alert = _decide(store, watch, fare, now=started, run_started=started)
+                    if alert is not None:
+                        result.alerts.append(alert)
+                continue
             if not reachable(watch, started.date()):
                 log.info("skipping %s: window outside the providers' horizon", watch.name)
                 continue
@@ -136,6 +153,54 @@ def commercial_mode(env: Mapping[str, str] | None = None) -> bool:
     """``FLIGHTWATCH_MODE=commercial`` restricts runs to licensed sources."""
     source = env if env is not None else os.environ
     return source.get("FLIGHTWATCH_MODE", "personal").strip().lower() == "commercial"
+
+
+def _collect_multi_city(
+    watch: Watch, *, env: Mapping[str, str] | None
+) -> tuple[list[Fare], list[str]]:
+    """Cheapest chain of one-way legs, each leaving ``leg_stay_days`` after the previous.
+
+    Greedy on purpose: the cheapest first leg is not always part of the cheapest
+    full chain, but the alternative is a cartesian product of every fare, and for
+    a personal watcher the difference does not pay for the requests.
+    """
+    assert watch.legs
+    errors: list[str] = []
+    picked: list[Fare] = []
+    cursor = watch.date_from
+    for origin, destination in zip(watch.legs, watch.legs[1:], strict=False):
+        if cursor > watch.date_to:
+            return [], [f"{watch.name}: no caben más tramos en la ventana"]
+        leg_watch = replace(
+            watch,
+            origins=(origin,),
+            destinations=(destination,),
+            destination_country=watch.destination_country,
+            round_trip=False,
+            trip_days=None,
+            legs=None,
+            return_from=None,
+            date_from=cursor,
+        )
+        fares, leg_errors = _collect(leg_watch, env=env)
+        errors.extend(leg_errors)
+        options = [fare for fare in fares if leg_watch.allows(fare)]
+        if not options:
+            return [], [*errors, f"{watch.name}: sin {origin}→{destination} en la ventana"]
+        best = min(options, key=lambda fare: fare.price)
+        picked.append(best)
+        cursor = best.departure + timedelta(days=max(1, watch.leg_stay_days))
+    total = sum((fare.price for fare in picked), start=picked[0].price * 0)
+    note = " · ".join(f"{fare.origin}→{fare.destination} {fare.departure:%d/%m}" for fare in picked)
+    combined = replace(
+        picked[0],
+        price=total,
+        destination=picked[-1].destination,
+        return_date=picked[-1].departure,
+        note=note,
+        booking_url=picked[0].booking_url,
+    )
+    return [combined], errors
 
 
 def reachable(watch: Watch, today: date) -> bool:

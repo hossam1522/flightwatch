@@ -105,6 +105,15 @@ trip_days = [3, 6]
 max_price = 90
 
 [[watch]]
+# Multi-city: Madrid → Rome → Venice → Madrid, three nights per city
+[[watch]]
+name = "Roma y Venecia"
+route = ["MAD", "FCO", "VCE", "MAD"]
+date_from = 2027-03-05
+date_to = 2027-03-22
+leg_stay_days = 3
+max_price = 150
+
 # Only leave Thursday to Sunday, last week of December
 [[watch]]
 name = "Praga en Nochevieja"
@@ -151,6 +160,8 @@ max_price = 25
 | `round_trip` | bool | `false` | Require a return leg |
 | `trip_days` | int or `[min, max]` | none | Nights away; required with `round_trip` |
 | `return_from` | IATA | none | Open-jaw: fly back from another airport (needs `round_trip` + `trip_days`) |
+| `route` | list of IATA | none | Multi-city chain, e.g. `["MAD", "FCO", "VCE", "MAD"]`; replaces `from`/`to` |
+| `leg_stay_days` | int | 2 | Nights between legs of a `route` |
 | `depart_weekdays` | `"lun-jue"`, `"finde"`, list | any | Only fly out on those days; the return follows `trip_days` |
 | `providers` | list | `["ryanair"]` | Fare sources to query |
 | `cooldown_hours` | number | `12` | Quiet period between repeat alerts |

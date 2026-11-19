@@ -173,6 +173,57 @@ class WeekdayTest(unittest.TestCase):
         self.assertFalse(watch.allows(friday))
 
 
+class MultiCityTest(unittest.TestCase):
+    def load(self, body: str):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.toml"
+            path.write_text(body)
+            return load_config(path).watches[0]
+
+    def test_a_route_becomes_a_chain(self) -> None:
+        watch = self.load(
+            """
+            [[watch]]
+            name = "Roma y Venecia"
+            route = ["MAD", "FCO", "VCE", "MAD"]
+            date_from = 2027-03-01
+            date_to = 2027-03-20
+            leg_stay_days = 3
+            """
+        )
+        self.assertEqual(watch.legs, ("MAD", "FCO", "VCE", "MAD"))
+        self.assertEqual(watch.origins, ("MAD",))
+        self.assertEqual(watch.destinations, ())
+        self.assertEqual(watch.leg_stay_days, 3)
+        self.assertEqual(watch.route_label, "MAD → FCO → VCE → MAD")
+
+    def test_route_needs_two_legs_and_distinct_stops(self) -> None:
+        base = """
+        [[watch]]
+        name = "x"
+        route = {route}
+        date_from = 2027-03-01
+        date_to = 2027-03-20
+        """
+        with self.assertRaises(ConfigError):
+            self.load(base.format(route='["MAD", "FCO"]'))
+        with self.assertRaises(ConfigError):
+            self.load(base.format(route='["MAD", "MAD", "FCO"]'))
+
+    def test_route_and_from_are_exclusive(self) -> None:
+        with self.assertRaises(ConfigError):
+            self.load(
+                """
+                [[watch]]
+                name = "x"
+                from = "MAD"
+                route = ["MAD", "FCO", "VCE", "MAD"]
+                date_from = 2027-03-01
+                date_to = 2027-03-20
+                """
+            )
+
+
 class CountryScopeTest(unittest.TestCase):
     def write(self, body: str) -> Watch:
         with TemporaryDirectory() as tmp:

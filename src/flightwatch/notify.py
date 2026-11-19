@@ -32,6 +32,7 @@ STRINGS = {
         "departs": "departs",
         "gate": "via",
         "back_from": "return from",
+        "legs": "legs",
     },
     "es": {
         "header": "✈️ FlightWatch — {count} oferta{s} que merece la pena",
@@ -45,6 +46,7 @@ STRINGS = {
         "departs": "sale a las",
         "gate": "vía",
         "back_from": "vuelta desde",
+        "legs": "tramos",
     },
 }
 
@@ -151,9 +153,13 @@ def render_alert(alert: Alert, lang: str = "en") -> str:
     strings = STRINGS.get(lang, STRINGS["en"])
     fare, watch = alert.fare, alert.watch
     lines = [f"▸ {watch.name}"]
-    route = f"{fare.origin} → {fare.destination}"
-    if fare.destination_name:
-        route += f"  ({fare.destination_name})"
+    if fare.note:
+        # Multi-city: the chain says more than "MAD → MAD"
+        route = watch.route_label
+    else:
+        route = f"{fare.origin} → {fare.destination}"
+        if fare.destination_name:
+            route += f"  ({fare.destination_name})"
     lines.append(route)
 
     if fare.return_date is None:
@@ -192,6 +198,9 @@ def render_alert(alert: Alert, lang: str = "en") -> str:
         lines.append(
             strings["new_low"].format(price=fmt_money(alert.best_price, fare.currency), when=when)
         )
+
+    if fare.note:
+        lines.append(f"🧩 {strings['legs']}: {fare.note}")
 
     flight = " ".join(part for part in (fare.airline, fare.flight_number) if part)
     if flight:

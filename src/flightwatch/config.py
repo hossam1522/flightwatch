@@ -47,6 +47,8 @@ WATCH_KEYS = frozenset(
         "trip_days",
         "return_from",
         "depart_weekdays",
+        "route",
+        "leg_stay_days",
     }
 ) | frozenset(DEFAULTS)
 
@@ -140,7 +142,13 @@ def _build_watch(entry: Any, defaults: dict[str, Any], index: int) -> Watch:
     if not name:
         raise ConfigError(f"[[watch]] #{index}: `name` cannot be empty")
 
+    legs = _route(entry.get("route"), name)
+    if legs and (entry.get("from") or entry.get("to")):
+        raise ConfigError(f"{name}: use `route` or `from`/`to`, not both")
+
     origins = _origin_list(entry.get("from"), f"{name}: `from`")
+    if not origins and legs:
+        origins = (legs[0],)
     if not origins:
         raise ConfigError(f"{name}: `from` is required (one or more departure IATA codes)")
     destinations, destination_country = _destination_list(entry.get("to"), f"{name}: `to`")
@@ -210,8 +218,29 @@ def _build_watch(entry: Any, defaults: dict[str, Any], index: int) -> Watch:
         market=str(entry.get("market", defaults["market"])),
         adults=_as_int(entry.get("adults", defaults["adults"]), f"{name}: `adults`"),
         return_from=return_from,
+        legs=legs,
+        leg_stay_days=_as_int(entry.get("leg_stay_days", 2), f"{name}: `leg_stay_days`"),
         depart_weekdays=_weekdays(entry.get("depart_weekdays"), f"{name}: `depart_weekdays`"),
     )
+
+
+def _route(value: Any, name: str) -> tuple[str, ...] | None:
+    """``route = ["MAD", "FCO", "VCE", "MAD"]`` → an ordered chain of airports."""
+    if value is None:
+        return None
+    items = value if isinstance(value, (list, tuple)) else [value]
+    codes: list[str] = []
+    for item in items:
+        for part in str(item).replace(",", " ").split():
+            code = part.strip().upper()
+            if not (len(code) == 3 and code.isalpha()):
+                raise ConfigError(f"{name}: `route` has {part!r}, which is not an IATA code")
+            codes.append(code)
+    if len(codes) < 3:
+        raise ConfigError(f"{name}: `route` needs at least three airports (two legs)")
+    if any(a == b for a, b in zip(codes, codes[1:], strict=False)):
+        raise ConfigError(f"{name}: `route` repeats an airport back to back")
+    return tuple(codes)
 
 
 def _weekdays(value: Any, field: str) -> tuple[int, ...] | None:

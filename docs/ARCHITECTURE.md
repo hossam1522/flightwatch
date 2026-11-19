@@ -224,6 +224,16 @@ in a `confirm_place` step. The next question echoes what was understood ("Salida
 silent misreading cannot survive two messages. The options live in the draft's memory only, so they are a short-lived
 answer, not state that has to survive a restart.
 
+## Multi-city chains
+
+`route = ["MAD", "FCO", "VCE", "MAD"]` turns one watch into a chain of one-way legs. Each leg is searched
+as its own watch (same providers, same cache), whose window starts `leg_stay_days` after the previous
+departure; prices are summed into one `Fare` with a `note` listing every leg and date, and the alert shows
+the chain instead of `MAD → MAD`.
+
+The greedy choice (cheapest fare per leg) is deliberate: the optimal chain needs a cartesian product of
+every fare on every leg, which multiplies requests for a gain a personal watcher will not notice.
+
 ## Classic corridors
 
 `corridors.py` holds the overland hops people actually do (Praga–Viena–Budapest, Roma–Florencia–

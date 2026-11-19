@@ -62,6 +62,7 @@ class Fare:
     booking_url: str | None = None
     gate: str | None = None  # where the cached fare was found (e.g. "Kiwi.com")
     return_origin: str | None = None  # open-jaw: the inbound starts somewhere else
+    note: str | None = None  # multi-city: the legs and their dates, for the alert
 
     @property
     def trip_days(self) -> int | None:
@@ -121,6 +122,8 @@ class Watch:
     market: str = "en-gb"
     adults: int = 1
     return_from: str | None = None  # open-jaw: fly back from another airport
+    legs: tuple[str, ...] | None = None  # multi-city chain: MAD → FCO → VCE → MAD
+    leg_stay_days: int = 2  # nights between legs of a multi-city trip
     destination_country: str | None = None  # "anywhere in Italy"
     depart_weekdays: tuple[int, ...] | None = None  # 0=Monday; "only fly out Mon-Thu"
 
@@ -138,6 +141,8 @@ class Watch:
         else:
             destinations = "anywhere"
         label = f"{origins} → {destinations}"
+        if self.legs:
+            return " → ".join(self.legs)
         if self.return_from:
             label += f" (vuelta desde {self.return_from})"
         if self.depart_weekdays:

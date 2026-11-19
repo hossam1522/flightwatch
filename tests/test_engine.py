@@ -2,14 +2,15 @@ from __future__ import annotations
 
 import os
 import unittest
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from flightwatch import engine
-from flightwatch.models import Fare
+from flightwatch.config import Config
+from flightwatch.models import Fare, Watch
 from flightwatch.notify import Transport
 from flightwatch.providers import PROVIDERS
 from flightwatch.providers.base import Provider, ProviderError
@@ -213,3 +214,63 @@ class EngineTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MultiCityRunTest(unittest.TestCase):
+    def setUp(self) -> None:
+        from flightwatch import cache
+
+        cache.clear()
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+
+    def test_legs_are_chained_and_prices_summed(self) -> None:
+        from flightwatch.engine import run
+
+        legs = {
+            ("MAD", "FCO"): make_fare(
+                origin="MAD", destination="FCO", departure=date(2027, 3, 2), price=Decimal("30")
+            ),
+            ("FCO", "VCE"): make_fare(
+                origin="FCO", destination="VCE", departure=date(2027, 3, 5), price=Decimal("20")
+            ),
+            ("VCE", "MAD"): make_fare(
+                origin="VCE", destination="MAD", departure=date(2027, 3, 8), price=Decimal("25")
+            ),
+        }
+
+        class LegProvider(Provider):
+            name = "ryanair"
+
+            def search(self, watch):  # noqa: ARG002
+                return [legs[(watch.origins[0], watch.destinations[0])]]
+
+        watch = Watch(
+            name="Roma–Venecia",
+            origins=("MAD",),
+            destinations=(),
+            date_from=date(2027, 3, 1),
+            date_to=date(2027, 3, 20),
+            max_price=Decimal("200"),
+            providers=("ryanair",),
+            legs=("MAD", "FCO", "VCE", "MAD"),
+            leg_stay_days=3,
+        )
+        sent: list[str] = []
+        transport = Transport("capture", sent.append)
+        with patch.dict(PROVIDERS, {"ryanair": LegProvider}):
+            result = run(
+                Config(watches=(watch,), path=self.root, state_path=self.root / "s.db"),
+                transports=[transport],
+                env={"CACHE_TTL_SECONDS": "0"},
+                lang="es",
+            )
+        self.assertEqual(result.errors, [])
+        self.assertEqual(len(result.alerts), 1)
+        alert = result.alerts[0]
+        self.assertEqual(alert.fare.price, Decimal("75"))
+        self.assertEqual(alert.fare.departure, date(2027, 3, 2))
+        self.assertEqual(alert.fare.return_date, date(2027, 3, 8))
+        self.assertIn("MAD→FCO 02/03", alert.fare.note or "")
+        self.assertIn("tramos", sent[0])
