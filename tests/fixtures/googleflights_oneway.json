@@ -1,0 +1,272 @@
+[
+ {
+  "price_range_in_relation_to_other_periods": "low",
+  "price_insights_low": 45,
+  "price_insights_high": 130,
+  "from_airport": "Madrid (MAD)",
+  "to_airport": "Rome (FCO)",
+  "departure_date": "2027-03-10",
+  "price": "€32",
+  "price_as_number": 32,
+  "duration": "2 hr 30 min",
+  "duration_seconds": 9000,
+  "buy_link": "https://www.google.com/travel/flights?tfs=GjwSCjIwMjctMDMtMTAiIAoDTUFEEgoyMDI3LTAzLTEwGgNGQ08qAlc0MgQ2MDE0agUSA01BRHIFEgNGQ09CAQFIAZgBAg&curr=EUR",
+  "airline": "Wizz Air",
+  "stops": 0,
+  "stops_info": [],
+  "segments": [
+   {
+    "from_airport": "MAD",
+    "to_airport": "FCO",
+    "airline_code": "W4",
+    "flight_number": "6014",
+    "departure_date": "2027-03-10"
+   }
+  ],
+  "departure_description": "8:40 PM on Wed, Mar 10",
+  "arrival_description": "11:10 PM on Wed, Mar 10"
+ },
+ {
+  "price_range_in_relation_to_other_periods": "low",
+  "price_insights_low": 45,
+  "price_insights_high": 130,
+  "from_airport": "Madrid (MAD)",
+  "to_airport": "Rome (FCO)",
+  "departure_date": "2027-03-10",
+  "price": "€35",
+  "price_as_number": 35,
+  "duration": "2 hr 25 min",
+  "duration_seconds": 8700,
+  "buy_link": "https://www.google.com/travel/flights?tfs=GjwSCjIwMjctMDMtMTAiIAoDTUFEEgoyMDI3LTAzLTEwGgNGQ08qAkZSMgQ5NjAyagUSA01BRHIFEgNGQ09CAQFIAZgBAg&curr=EUR",
+  "airline": "Ryanair",
+  "stops": 0,
+  "stops_info": [],
+  "segments": [
+   {
+    "from_airport": "MAD",
+    "to_airport": "FCO",
+    "airline_code": "FR",
+    "flight_number": "9602",
+    "departure_date": "2027-03-10"
+   }
+  ],
+  "departure_description": "2:15 PM on Wed, Mar 10",
+  "arrival_description": "4:40 PM on Wed, Mar 10"
+ },
+ {
+  "price_range_in_relation_to_other_periods": "low",
+  "price_insights_low": 45,
+  "price_insights_high": 130,
+  "from_airport": "Madrid (MAD)",
+  "to_airport": "Rome (FCO)",
+  "departure_date": "2027-03-10",
+  "price": "€40",
+  "price_as_number": 40,
+  "duration": "2 hr 30 min",
+  "duration_seconds": 9000,
+  "buy_link": "https://www.google.com/travel/flights?tfs=GjwSCjIwMjctMDMtMTAiIAoDTUFEEgoyMDI3LTAzLTEwGgNGQ08qAlc0MgQ2MDEyagUSA01BRHIFEgNGQ09CAQFIAZgBAg&curr=EUR",
+  "airline": "Wizz Air",
+  "stops": 0,
+  "stops_info": [],
+  "segments": [
+   {
+    "from_airport": "MAD",
+    "to_airport": "FCO",
+    "airline_code": "W4",
+    "flight_number": "6012",
+    "departure_date": "2027-03-10"
+   }
+  ],
+  "departure_description": "9:25 AM on Wed, Mar 10",
+  "arrival_description": "11:55 AM on Wed, Mar 10"
+ },
+ {
+  "price_range_in_relation_to_other_periods": "low",
+  "price_insights_low": 45,
+  "price_insights_high": 130,
+  "from_airport": "Madrid (MAD)",
+  "to_airport": "Rome (FCO)",
+  "departure_date": "2027-03-10",
+  "price": "€43",
+  "price_as_number": 43,
+  "duration": "2 hr 25 min",
+  "duration_seconds": 8700,
+  "buy_link": "https://www.google.com/travel/flights?tfs=GjsSCjIwMjctMDMtMTAiHwoDTUFEEgoyMDI3LTAzLTEwGgNGQ08qAklCMgM2NTdqBRIDTUFEcgUSA0ZDT0IBAUgBmAEC&curr=EUR",
+  "airline": "Iberia",
+  "stops": 0,
+  "stops_info": [],
+  "segments": [
+   {
+    "from_airport": "MAD",
+    "to_airport": "FCO",
+    "airline_code": "IB",
+    "flight_number": "657",
+    "departure_date": "2027-03-10"
+   }
+  ],
+  "departure_description": "9:50 PM on Wed, Mar 10",
+  "arrival_description": "12:15 AM on Thu, Mar 11"
+ },
+ {
+  "price_range_in_relation_to_other_periods": "low",
+  "price_insights_low": 45,
+  "price_insights_high": 130,
+  "from_airport": "Madrid (MAD)",
+  "to_airport": "Rome (FCO)",
+  "departure_date": "2027-03-10",
+  "price": "€56",
+  "price_as_number": 56,
+  "duration": "2 hr 25 min",
+  "duration_seconds": 8700,
+  "buy_link": "https://www.google.com/travel/flights?tfs=GjwSCjIwMjctMDMtMTAiIAoDTUFEEgoyMDI3LTAzLTEwGgNGQ08qAlVYMgQxMDQxagUSA01BRHIFEgNGQ09CAQFIAZgBAg&curr=EUR",
+  "airline": "Air Europa | Operated by Air Europa Express",
+  "stops": 0,
+  "stops_info": [],
+  "segments": [
+   {
+    "from_airport": "MAD",
+    "to_airport": "FCO",
+    "airline_code": "UX",
+    "flight_number": "1041",
+    "departure_date": "2027-03-10"
+   }
+  ],
+  "departure_description": "12:40 PM on Wed, Mar 10",
+  "arrival_description": "3:05 PM on Wed, Mar 10"
+ },
+ {
+  "price_range_in_relation_to_other_periods": "low",
+  "price_insights_low": 45,
+  "price_insights_high": 130,
+  "from_airport": "Madrid (MAD)",
+  "to_airport": "Rome (FCO)",
+  "departure_date": "2027-03-10",
+  "price": "€64",
+  "price_as_number": 64,
+  "duration": "2 hr 20 min",
+  "duration_seconds": 8400,
+  "buy_link": "https://www.google.com/travel/flights?tfs=GjoSCjIwMjctMDMtMTAiHgoDTUFEEgoyMDI3LTAzLTEwGgNGQ08qAkFaMgI2MWoFEgNNQURyBRIDRkNPQgEBSAGYAQI&curr=EUR",
+  "airline": "ITAAir Europa",
+  "stops": 0,
+  "stops_info": [],
+  "segments": [
+   {
+    "from_airport": "MAD",
+    "to_airport": "FCO",
+    "airline_code": "AZ",
+    "flight_number": "61",
+    "departure_date": "2027-03-10"
+   }
+  ],
+  "departure_description": "11:40 AM on Wed, Mar 10",
+  "arrival_description": "2:00 PM on Wed, Mar 10"
+ },
+ {
+  "price_range_in_relation_to_other_periods": "low",
+  "price_insights_low": 45,
+  "price_insights_high": 130,
+  "from_airport": "Madrid (MAD)",
+  "to_airport": "Rome (FCO)",
+  "departure_date": "2027-03-10",
+  "price": "€64",
+  "price_as_number": 64,
+  "duration": "2 hr 20 min",
+  "duration_seconds": 8400,
+  "buy_link": "https://www.google.com/travel/flights?tfs=GjoSCjIwMjctMDMtMTAiHgoDTUFEEgoyMDI3LTAzLTEwGgNGQ08qAkFaMgI1OWoFEgNNQURyBRIDRkNPQgEBSAGYAQI&curr=EUR",
+  "airline": "ITA",
+  "stops": 0,
+  "stops_info": [],
+  "segments": [
+   {
+    "from_airport": "MAD",
+    "to_airport": "FCO",
+    "airline_code": "AZ",
+    "flight_number": "59",
+    "departure_date": "2027-03-10"
+   }
+  ],
+  "departure_description": "5:55 AM on Wed, Mar 10",
+  "arrival_description": "8:15 AM on Wed, Mar 10"
+ },
+ {
+  "price_range_in_relation_to_other_periods": "low",
+  "price_insights_low": 45,
+  "price_insights_high": 130,
+  "from_airport": "Madrid (MAD)",
+  "to_airport": "Rome (FCO)",
+  "departure_date": "2027-03-10",
+  "price": "€64",
+  "price_as_number": 64,
+  "duration": "2 hr 30 min",
+  "duration_seconds": 9000,
+  "buy_link": "https://www.google.com/travel/flights?tfs=GjoSCjIwMjctMDMtMTAiHgoDTUFEEgoyMDI3LTAzLTEwGgNGQ08qAkFaMgI2M2oFEgNNQURyBRIDRkNPQgEBSAGYAQI&curr=EUR",
+  "airline": "ITAAir Europa",
+  "stops": 0,
+  "stops_info": [],
+  "segments": [
+   {
+    "from_airport": "MAD",
+    "to_airport": "FCO",
+    "airline_code": "AZ",
+    "flight_number": "63",
+    "departure_date": "2027-03-10"
+   }
+  ],
+  "departure_description": "6:00 PM on Wed, Mar 10",
+  "arrival_description": "8:30 PM on Wed, Mar 10"
+ },
+ {
+  "price_range_in_relation_to_other_periods": "low",
+  "price_insights_low": 45,
+  "price_insights_high": 130,
+  "from_airport": "Madrid (MAD)",
+  "to_airport": "Rome (FCO)",
+  "departure_date": "2027-03-10",
+  "price": "€67",
+  "price_as_number": 67,
+  "duration": "2 hr 25 min",
+  "duration_seconds": 8700,
+  "buy_link": "https://www.google.com/travel/flights?tfs=GjwSCjIwMjctMDMtMTAiIAoDTUFEEgoyMDI3LTAzLTEwGgNGQ08qAkZSMgQ5Njc0agUSA01BRHIFEgNGQ09CAQFIAZgBAg&curr=EUR",
+  "airline": "Ryanair | Operated by Malta Air",
+  "stops": 0,
+  "stops_info": [],
+  "segments": [
+   {
+    "from_airport": "MAD",
+    "to_airport": "FCO",
+    "airline_code": "FR",
+    "flight_number": "9674",
+    "departure_date": "2027-03-10"
+   }
+  ],
+  "departure_description": "5:40 PM on Wed, Mar 10",
+  "arrival_description": "8:05 PM on Wed, Mar 10"
+ },
+ {
+  "price_range_in_relation_to_other_periods": "low",
+  "price_insights_low": 45,
+  "price_insights_high": 130,
+  "from_airport": "Madrid (MAD)",
+  "to_airport": "Rome (FCO)",
+  "departure_date": "2027-03-10",
+  "price": "€83",
+  "price_as_number": 83,
+  "duration": "2 hr 25 min",
+  "duration_seconds": 8700,
+  "buy_link": "https://www.google.com/travel/flights?tfs=GjwSCjIwMjctMDMtMTAiIAoDTUFEEgoyMDI3LTAzLTEwGgNGQ08qAlVYMgQxMDQ3agUSA01BRHIFEgNGQ09CAQFIAZgBAg&curr=EUR",
+  "airline": "Air Europa | ITAOperated by Air Europa Express",
+  "stops": 0,
+  "stops_info": [],
+  "segments": [
+   {
+    "from_airport": "MAD",
+    "to_airport": "FCO",
+    "airline_code": "UX",
+    "flight_number": "1047",
+    "departure_date": "2027-03-10"
+   }
+  ],
+  "departure_description": "3:00 PM on Wed, Mar 10",
+  "arrival_description": "5:25 PM on Wed, Mar 10"
+ }
+]

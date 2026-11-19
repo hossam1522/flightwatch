@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .amadeus import AmadeusProvider
 from .base import Provider, ProviderError, google_flights_url
+from .googleflights import GoogleFlightsProvider
 from .ryanair import RyanairProvider
 from .travelpayouts import TravelpayoutsProvider
 
@@ -26,6 +27,7 @@ def get(name: str) -> type[Provider]:
 __all__ = [
     "PROVIDERS",
     "AmadeusProvider",
+    "GoogleFlightsProvider",
     "Provider",
     "ProviderError",
     "RyanairProvider",

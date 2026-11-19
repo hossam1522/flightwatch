@@ -43,6 +43,8 @@ class Provider(ABC):
     license: ClassVar[str] = "official"
     commercial_ok: ClassVar[bool] = True
     licence_note: ClassVar[str] = ""
+    # Providers with a hard quota set their own cache lifetime (seconds).
+    cache_ttl: ClassVar[float] = 0.0
 
     def __init__(self, env: Mapping[str, str] | None = None) -> None:
         self.env = env if env is not None else os.environ

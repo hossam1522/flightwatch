@@ -474,3 +474,76 @@ class RecordedFixtureTest(unittest.TestCase):
             self.assertEqual(fare.provider, "travelpayouts")
             if fare.booking_url:
                 self.assertIn("marker=999", fare.booking_url)
+
+
+MAX_PROBES = 2
+
+
+class GoogleFlightsTest(unittest.TestCase):
+    FIXTURES = Path(__file__).parent / "fixtures"
+
+    def provider(self):
+        from flightwatch.providers.googleflights import GoogleFlightsProvider
+
+        return GoogleFlightsProvider(env={"RAPIDAPI_KEY": "test"})
+
+    def test_a_month_of_dates_becomes_one_fare_per_day(self) -> None:
+        import json
+        from datetime import date
+        from unittest.mock import patch
+
+        payload = json.loads((self.FIXTURES / "googleflights_dates.json").read_text())
+        watch = make_watch(
+            origins=("MAD",),
+            destinations=("FCO",),
+            date_from=date(2027, 3, 1),
+            date_to=date(2027, 3, 31),
+            max_price=None,
+        )
+        with patch.object(flightwatch_net, "post_json", return_value=payload) as mocked:
+            fares = self.provider().search(watch)
+        self.assertEqual(mocked.call_count, 1)  # un mes entero en una petición
+        self.assertTrue(fares)
+        self.assertTrue(all(fare.departure.month == 3 for fare in fares))
+        self.assertEqual(fares[0].provider, "googleflights")
+        self.assertEqual(fares[0].currency, "EUR")
+
+    def test_round_trips_probe_the_cheapest_dates_only(self) -> None:
+        import json
+        from datetime import date
+        from unittest.mock import patch
+
+        dates = json.loads((self.FIXTURES / "googleflights_dates.json").read_text())
+        offers = json.loads((self.FIXTURES / "googleflights_roundtrip.json").read_text())
+        watch = make_watch(
+            origins=("MAD",),
+            destinations=("FCO",),
+            date_from=date(2027, 3, 1),
+            date_to=date(2027, 3, 31),
+            round_trip=True,
+            trip_days=(3, 5),
+            max_price=None,
+        )
+
+        def fake_post(url, payload, **_kwargs):
+            return dates if "cheapest_dates" in url else offers
+
+        with patch.object(flightwatch_net, "post_json", side_effect=fake_post) as mocked:
+            fares = self.provider().search(watch)
+        self.assertEqual(mocked.call_count, 1 + MAX_PROBES)
+        self.assertTrue(fares)
+        self.assertTrue(all(fare.return_date for fare in fares))
+        self.assertEqual(min(fare.price for fare in fares), Decimal("76.00"))
+
+    def test_without_a_key_it_refuses_to_start(self) -> None:
+        from flightwatch.providers.base import ProviderError
+        from flightwatch.providers.googleflights import GoogleFlightsProvider
+
+        with self.assertRaises(ProviderError):
+            GoogleFlightsProvider(env={})
+
+    def test_it_is_marked_personal_use_only(self) -> None:
+        from flightwatch.providers.googleflights import GoogleFlightsProvider
+
+        self.assertFalse(GoogleFlightsProvider.commercial_ok)
+        self.assertEqual(GoogleFlightsProvider.cache_ttl, 86400.0)

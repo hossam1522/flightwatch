@@ -237,7 +237,8 @@ def _collect(watch: Watch, *, env: Mapping[str, str] | None) -> tuple[list[Fare]
             continue
         provider: Provider = provider_cls(env=env)
         try:
-            found = cache.search(provider, watch, ttl=ttl)
+            effective_ttl = provider_cls.cache_ttl or ttl
+            found = cache.search(provider, watch, ttl=effective_ttl)
         except Exception as exc:  # noqa: BLE001 - one provider must not kill the run
             errors.append(f"{watch.name}/{name}: {exc}")
             log.warning("%s/%s failed: %s", watch.name, name, exc)

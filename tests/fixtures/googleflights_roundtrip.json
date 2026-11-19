@@ -1,0 +1,16 @@
+[
+ {
+  "price_range_in_relation_to_other_periods": "low",
+  "total_price_as_number": 76,
+  "total_stops": 0,
+  "airline": "Ryanair",
+  "buy_link": "https://www.google.com/travel/flights?tfs=abc"
+ },
+ {
+  "price_range_in_relation_to_other_periods": "typical",
+  "total_price_as_number": 98,
+  "total_stops": 1,
+  "airline": "Vueling",
+  "buy_link": "https://www.google.com/travel/flights?tfs=def"
+ }
+]

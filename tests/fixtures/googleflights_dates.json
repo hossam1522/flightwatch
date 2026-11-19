@@ -1,0 +1,142 @@
+{
+ "from_airport": "MAD",
+ "to_airport": "FCO",
+ "trip_type": "oneway",
+ "nights": null,
+ "adults": 1,
+ "currency": "EUR",
+ "fetched_at": "2026-11-19T11:49:53Z",
+ "dates_searched": 31,
+ "dates_with_price": 31,
+ "cheapest": {
+  "departure_date": "2027-03-03",
+  "price": 24.0
+ },
+ "dates": [
+  {
+   "departure_date": "2027-03-01",
+   "price": 36.0
+  },
+  {
+   "departure_date": "2027-03-02",
+   "price": 25.0
+  },
+  {
+   "departure_date": "2027-03-03",
+   "price": 24.0
+  },
+  {
+   "departure_date": "2027-03-04",
+   "price": 25.0
+  },
+  {
+   "departure_date": "2027-03-05",
+   "price": 30.0
+  },
+  {
+   "departure_date": "2027-03-06",
+   "price": 29.0
+  },
+  {
+   "departure_date": "2027-03-07",
+   "price": 25.0
+  },
+  {
+   "departure_date": "2027-03-08",
+   "price": 25.0
+  },
+  {
+   "departure_date": "2027-03-09",
+   "price": 25.0
+  },
+  {
+   "departure_date": "2027-03-10",
+   "price": 32.0
+  },
+  {
+   "departure_date": "2027-03-11",
+   "price": 32.0
+  },
+  {
+   "departure_date": "2027-03-12",
+   "price": 56.0
+  },
+  {
+   "departure_date": "2027-03-13",
+   "price": 46.0
+  },
+  {
+   "departure_date": "2027-03-14",
+   "price": 32.0
+  },
+  {
+   "departure_date": "2027-03-15",
+   "price": 25.0
+  },
+  {
+   "departure_date": "2027-03-16",
+   "price": 40.0
+  },
+  {
+   "departure_date": "2027-03-17",
+   "price": 25.0
+  },
+  {
+   "departure_date": "2027-03-18",
+   "price": 56.0
+  },
+  {
+   "departure_date": "2027-03-19",
+   "price": 44.0
+  },
+  {
+   "departure_date": "2027-03-20",
+   "price": 86.0
+  },
+  {
+   "departure_date": "2027-03-21",
+   "price": 46.0
+  },
+  {
+   "departure_date": "2027-03-22",
+   "price": 43.0
+  },
+  {
+   "departure_date": "2027-03-23",
+   "price": 35.0
+  },
+  {
+   "departure_date": "2027-03-24",
+   "price": 30.0
+  },
+  {
+   "departure_date": "2027-03-25",
+   "price": 36.0
+  },
+  {
+   "departure_date": "2027-03-26",
+   "price": 30.0
+  },
+  {
+   "departure_date": "2027-03-27",
+   "price": 25.0
+  },
+  {
+   "departure_date": "2027-03-28",
+   "price": 25.0
+  },
+  {
+   "departure_date": "2027-03-29",
+   "price": 25.0
+  },
+  {
+   "departure_date": "2027-03-30",
+   "price": 50.0
+  },
+  {
+   "departure_date": "2027-03-31",
+   "price": 25.0
+  }
+ ],
+ "source_note": "Prices are Google Flights' calendar estimates: the lowest fare Google shows for each date, for all passengers together, without airline or flight details. A full search for a date can return a different price; confirm the date you pick with the one-way or round-trip search before booking."
+}
