@@ -29,7 +29,7 @@ from ..notify import Transport
 from ..providers import PROVIDERS
 from ..store import Store
 from ..weekdays import parse_weekdays
-from . import flow
+from . import airports, flow
 from .api import DEFAULT_BASE, TelegramAPI, TelegramError
 from .storage import DEFAULT_INTERVAL_MINUTES, BotStore
 
@@ -869,6 +869,14 @@ class Bot:
 
     MAX_SNAPSHOT = 4
 
+    @staticmethod
+    def _where(fare: Fare) -> str:
+        """Destination as a human line: the airport code alone says nothing on «donde sea»."""
+        name = airports.format_airport(fare.destination).split(" (")[0].strip()
+        if name.upper() == fare.destination.upper():  # unknown code: trust the provider
+            name = (fare.destination_name or "").split(" · ")[0].split(" (")[0].strip()
+        return f"{name or fare.destination} · {fare.destination}"
+
     def _snapshot(self, chat_id: int, watches: list[Watch], *, errors: Sequence[str] = ()) -> None:
         """Every fare that fits right now, new or not, marked with what we already said."""
         database = self.store.chat_db(chat_id)
@@ -901,14 +909,14 @@ class Bot:
                 trip = f"{fare.departure:%d/%m}"
                 if fare.return_date:
                     trip += f" → {fare.return_date:%d/%m}"
-                if previous is None:
-                    lines.append(f"🆕 {trip} · {flow.fmt_price(fare.price)} · {fare.provider}")
-                else:
-                    when = previous[1]
-                    lines.append(
-                        f"✅ {trip} · {flow.fmt_price(fare.price)} · {fare.provider}"
-                        f" · te lo envié el {when:%d/%m}"
-                    )
+                mark = "🆕" if previous is None else "✅"
+                where = self._where(fare)
+                if fare.booking_url:
+                    where = f'<a href="{escape(fare.booking_url, quote=True)}">{where}</a>'
+                line = f"{mark} {trip} · {flow.fmt_price(fare.price)} · {where} · {fare.provider}"
+                if previous is not None:
+                    line += f" · te lo envié el {previous[1]:%d/%m}"
+                lines.append(line)
         if problems:
             lines.append("")
             lines.extend("⚠️ " + problem for problem in problems[:2])

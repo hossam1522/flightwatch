@@ -526,6 +526,14 @@ class BotTest(unittest.TestCase):
         self.assertIn("39,99", self.fake.last_text())
         self.assertIn("te lo envié", self.fake.last_text())
 
+    def test_the_snapshot_says_where_and_links_there(self) -> None:
+        self.seed_watch()
+        self.fake.clear()
+        self.bot._snapshot(CHAT, [stored.watch for stored in self.bot.store.watches(CHAT)])
+        text = self.fake.last_text()
+        self.assertIn("Roma · FCO", text)  # el destino, no solo las fechas
+        self.assertIn('href="https://example.test/book"', text)
+
     def test_the_snapshot_marks_what_is_new(self) -> None:
         self.seed_watch()
         self.fake.clear()
