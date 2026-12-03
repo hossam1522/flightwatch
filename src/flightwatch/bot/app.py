@@ -2,7 +2,8 @@
 
 Two threads, one process. The polling loop owns the conversation; a background
 thread wakes every minute and runs the chats whose interval has elapsed, using
-the same engine the CLI uses. Everything user-facing is Spanish.
+the same engine the CLI uses. User-facing text defaults to English and switches
+to Spanish when ``FLIGHTWATCH_LANG`` starts with ``es``.
 """
 
 from __future__ import annotations
@@ -31,62 +32,29 @@ from ..store import Store
 from ..weekdays import parse_weekdays
 from . import airports, flow
 from .api import DEFAULT_BASE, TelegramAPI, TelegramError
+from .i18n import DEFAULT_LANG, resolve_lang, t
 from .storage import DEFAULT_INTERVAL_MINUTES, BotStore
 
 log = logging.getLogger(__name__)
 
-COMMANDS: list[tuple[str, str]] = [
-    ("new", "Nueva alerta de vuelo"),
-    ("list", "Mis alertas"),
-    ("check", "Buscar ahora"),
-    ("historial", "Precios guardados"),
-    ("status", "Estado y proveedores"),
-    ("interval", "Cada cuánto avisar"),
-    ("cancel", "Cancelar lo que estoy escribiendo"),
-    ("borrar", "Borrar mis datos"),
-    ("help", "Ayuda"),
-]
+_COMMAND_NAMES = (
+    "new",
+    "list",
+    "check",
+    "historial",
+    "status",
+    "interval",
+    "cancel",
+    "borrar",
+    "help",
+)
 
-WELCOME = """👋 <b>FlightWatch</b>
 
-Vigilo vuelos por ti y te escribo aquí cuando aparece una tarifa que encaja con lo que pediste.
-Si quieres ver lo que hay ahora, pulsa «🔎 Ahora» o /check: te enseño
-todo lo que encaja, sea nuevo o no.
+def _commands(lang: str = DEFAULT_LANG) -> list[tuple[str, str]]:
+    return [(name, t(lang, f"cmd_{name}")) for name in _COMMAND_NAMES]
 
-<b>Cómo funciona</b>
-1. /new → origen, destino, mes y presupuesto
-2. Reviso tus rutas cada {interval} min
-3. Te aviso solo si es nuevo o si baja de verdad
 
-Sin registro y sin comisiones: te doy el dato y un enlace para reservar donde quieras."""
-
-HELP = """<b>Crear</b>
-/new — alerta nueva, en cuatro preguntas
-· Ciudad, código o país: <i>Málaga</i>, <i>AGP</i>, <i>Italia</i>.
-· Con media palabra te enseño opciones; si tengo que adivinar, te lo pregunto.
-· «Donde sea» vigila todos los destinos del proveedor.
-· Fechas: un mes, una semana («última semana de diciembre»), dos días o el calendario 📅.
-· Días de salida: lun-jue, finde, vie-lun… la vuelta la calculo con las noches.
-· Ida y vuelta en triángulo: llegas a Roma y vuelves desde Milán.
-
-<b>Gestionar</b>
-/check — buscar ya y ver todo lo que encaja ahora (nuevo o repetido)
-/list — ver, pausar, buscar, editar o borrar
-  · ✏️ Editar cambia precio, fechas o días sin crear otra alerta
-  · /historial 3 — precios guardados y mínimo de la alerta 3
-/check — buscar ahora mismo
-/interval 60 — cada cuántos minutos reviso (30-1440)
-/cancel — cancelar lo que estás escribiendo
-/borrar — borrar tus alertas, historial y registro
-
-<b>Trucos</b>
-· Presupuesto: un número, o «sin límite» si solo quieres que te avise de bajadas.
-· Los precios son por persona, ida y vuelta cuando la pides.
-· Si un día no hay nada, sigo mirando: te escribo con el mejor precio visto.
-· Por la noche los avisos llegan igual, pero sin sonido. Si no quieres ninguno,
-  silencia este chat en Telegram: sigo vigilando y los precios quedan guardados.
-
-Solo consulto tarifas públicas (Ryanair y Travelpayouts). Nada de scraping de HTML."""
+COMMANDS: list[tuple[str, str]] = _commands(DEFAULT_LANG)
 
 
 def parse_quiet_hours(value: str) -> tuple[int, int] | None:
@@ -140,6 +108,7 @@ class Bot:
         self.store = BotStore(self.data_dir / "bot.sqlite3")
         self.interval = max(30, int(interval_minutes))
         self.env = dict(env if env is not None else os.environ)
+        self.lang = resolve_lang(self.env.get("FLIGHTWATCH_LANG", ""))
         self.drafts: dict[int, flow.Draft] = {}
         # chat_id → (watch_id, "price" | "dates" | "days"), one question per edit
         self.edits: dict[int, tuple[str, str]] = {}
@@ -164,7 +133,7 @@ class Bot:
             self.interval,
             self.store.counts()["users"],
         )
-        self.api.set_commands(COMMANDS)
+        self.api.set_commands(_commands(self.lang))
         self._scheduler_thread = threading.Thread(
             target=self._scheduler, name="flightwatch-scheduler", daemon=True
         )
@@ -208,8 +177,7 @@ class Bot:
                 log.error("watchdog: %.0fs without activity", quiet)
                 self._say(
                     admin,
-                    f"🚨 El bot lleva {int(quiet // 60)} min sin actividad. "
-                    "Revisa el contenedor o el token.",
+                    t(self.lang, "watchdog_stale", minutes=int(quiet // 60)),
                     html=False,
                 )
                 last_alarm = time.monotonic()
@@ -293,7 +261,9 @@ class Bot:
             lambda text: self._deliver(chat_id, text),
         )
         try:
-            return run_engine(config, store=store, transports=[transport], env=self.env, lang="es")
+            return run_engine(
+                config, store=store, transports=[transport], env=self.env, lang=self.lang
+            )
         finally:
             store.close()
 
@@ -326,10 +296,7 @@ class Bot:
             return
         draft = self.drafts.get(chat_id)
         if draft is None:
-            self._say(
-                chat_id,
-                "No te sigo 🙂 Usa /new para crear una alerta o /help para ver qué sé hacer.",
-            )
+            self._say(chat_id, t(self.lang, "no_draft_hint"))
             return
         self._advance(chat_id, draft, text=text)
 
@@ -353,20 +320,20 @@ class Bot:
             self._list(chat_id)
             return
         if data == "nav:help":
-            self._say(chat_id, HELP, html=True)
+            self._say(chat_id, t(self.lang, "help"), html=True)
             return
         if data == "forget:yes":
             self._forget(chat_id)
             return
         if data == "forget:no":
-            self._say(chat_id, "Nada borrado.")
+            self._say(chat_id, t(self.lang, "nothing_deleted"))
             return
         if data == "save":
             self._save(chat_id)
             return
         if data == "cancel":
             self.drafts.pop(chat_id, None)
-            self._say(chat_id, "Cancelado. Cuando quieras, /new.")
+            self._say(chat_id, t(self.lang, "flow_cancelled"))
             return
         if data.startswith("w:"):
             self._watch_action(chat_id, data)
@@ -374,7 +341,7 @@ class Bot:
 
         draft = self.drafts.get(chat_id)
         if draft is None:
-            self._say(chat_id, "Ese paso ya no existe. Usa /new para empezar.")
+            self._say(chat_id, t(self.lang, "step_expired"))
             return
         self._advance(chat_id, draft, data=data)
 
@@ -388,48 +355,63 @@ class Bot:
         self, chat_id: int, draft: flow.Draft, *, text: str | None = None, data: str | None = None
     ) -> None:
         if data is not None:
-            draft, error = flow.apply_callback(draft, data)
+            draft, error = flow.apply_callback(draft, data, lang=self.lang)
         else:
-            draft, error = flow.apply_text(draft, text or "", today=date.today())
+            draft, error = flow.apply_text(draft, text or "", today=date.today(), lang=self.lang)
 
         if error == "cancel":
             self.drafts.pop(chat_id, None)
-            self._say(chat_id, "Cancelado. Cuando quieras, /new.")
+            self._say(chat_id, t(self.lang, "flow_cancelled"))
             return
         if error:
             self._say(chat_id, error, html=True)
             return
         self.drafts[chat_id] = draft
         if draft.step == "confirm":
-            self._say(chat_id, flow.summary(draft), keyboard=flow.keyboard(draft), html=True)
+            self._say(
+                chat_id,
+                flow.summary(draft, lang=self.lang),
+                keyboard=flow.keyboard(draft, lang=self.lang),
+                html=True,
+            )
         else:
             self._send_step(chat_id, draft)
 
     def _send_step(self, chat_id: int, draft: flow.Draft) -> None:
-        self._say(chat_id, flow.prompt(draft), keyboard=flow.keyboard(draft), html=True)
+        self._say(
+            chat_id,
+            flow.prompt(draft, lang=self.lang),
+            keyboard=flow.keyboard(draft, lang=self.lang),
+            html=True,
+        )
 
     def _save(self, chat_id: int) -> None:
         draft = self.drafts.pop(chat_id, None)
         if draft is None:
-            self._say(chat_id, "No hay nada que guardar. /new para empezar.")
+            self._say(chat_id, t(self.lang, "nothing_to_save"))
             return
         try:
-            watch = flow.to_watch(draft, providers=self._providers())
+            watch = flow.to_watch(draft, providers=self._providers(), lang=self.lang)
         except ValueError:
-            self._say(chat_id, "Me falta algún dato. Empecemos otra vez: /new.")
+            self._say(chat_id, t(self.lang, "incomplete_draft"))
             return
         watch_id = self.store.add_watch(chat_id, watch)
-        budget = flow.fmt_price(watch.max_price) if watch.max_price else "sin límite"
+        budget = flow.fmt_price(watch.max_price) if watch.max_price else t(self.lang, "no_limit")
         self._say(
             chat_id,
-            f"✅ Alerta guardada\n\n<b>{watch.name}</b>\n"
-            f"🗓 {watch.date_from:%d/%m/%Y} → {watch.date_to:%d/%m/%Y}\n"
-            f"💸 máximo {budget} · cada {self.store.interval(chat_id)} min\n\n"
-            "Te escribo aquí en cuanto vea algo. Puedes lanzar una búsqueda ya mismo:",
+            t(
+                self.lang,
+                "saved_watch",
+                name=watch.name,
+                date_from=f"{watch.date_from:%d/%m/%Y}",
+                date_to=f"{watch.date_to:%d/%m/%Y}",
+                budget=budget,
+                interval=self.store.interval(chat_id),
+            ),
             keyboard=[
                 [
-                    ("🔍 Buscar ahora", f"w:check:{watch_id}"),
-                    ("📋 Mis alertas", "nav:list"),
+                    (t(self.lang, "btn_search_now"), f"w:check:{watch_id}"),
+                    (t(self.lang, "btn_my_alerts"), "nav:list"),
                 ]
             ],
             html=True,
@@ -447,22 +429,26 @@ class Bot:
         if not watches:
             self._say(
                 chat_id,
-                "Todavía no tienes alertas.\n/new y en cuatro preguntas hay una lista.",
-                keyboard=[[("➕ Nueva alerta", "nav:new")]],
+                t(self.lang, "list_empty"),
+                keyboard=[[((t(self.lang, "btn_new_alert")), "nav:new")]],
             )
             return
-        self._say(chat_id, "<b>Tus alertas</b>", html=True)
+        self._say(chat_id, t(self.lang, "list_header"), html=True)
         best = self._best_by_watch(chat_id)
         for index, stored in enumerate(watches, start=1):
             watch = stored.watch
-            status = "✅ activa" if stored.active else "⏸ pausada"
-            budget = flow.fmt_price(watch.max_price) if watch.max_price else "sin límite"
+            status = (
+                t(self.lang, "status_active") if stored.active else t(self.lang, "status_paused")
+            )
+            budget = (
+                flow.fmt_price(watch.max_price) if watch.max_price else t(self.lang, "no_limit")
+            )
             if watch.round_trip and watch.trip_days:
-                trip = f"ida y vuelta · {watch.trip_days[0]}-{watch.trip_days[1]} noches"
+                trip = t(self.lang, "trip_round", low=watch.trip_days[0], high=watch.trip_days[1])
                 if watch.return_from:
-                    trip += f" desde {watch.return_from}"
+                    trip += t(self.lang, "trip_return_suffix", return_from=watch.return_from)
             else:
-                trip = "solo ida"
+                trip = t(self.lang, "trip_one_way")
             text = (
                 f"<b>{index}. {watch.name}</b>\n"
                 f"🗓 {watch.date_from:%d/%m/%Y} → {watch.date_to:%d/%m/%Y}\n"
@@ -472,22 +458,30 @@ class Bot:
             seen = best.get(watch.name)
             if seen:
                 price, day, destination = seen
-                text += f"\n🏷 Mejor visto: {flow.fmt_price(price)} ({destination}, {day:%d/%m})"
+                text += t(
+                    self.lang,
+                    "best_seen_line",
+                    price=flow.fmt_price(price),
+                    destination=destination,
+                    day=f"{day:%d/%m}",
+                )
             self._say(
                 chat_id,
                 text,
                 keyboard=[
                     [
                         (
-                            "⏸ Pausar" if stored.active else "▶️ Reanudar",
+                            t(self.lang, "btn_pause")
+                            if stored.active
+                            else t(self.lang, "btn_resume"),
                             f"w:{'pause' if stored.active else 'resume'}:{stored.watch_id}",
                         ),
-                        ("🔍 Buscar ya", f"w:check:{stored.watch_id}"),
-                        ("🗑 Borrar", f"w:del:{stored.watch_id}"),
+                        (t(self.lang, "btn_check_now"), f"w:check:{stored.watch_id}"),
+                        (t(self.lang, "btn_delete"), f"w:del:{stored.watch_id}"),
                     ],
                     [
-                        ("✏️ Editar", f"w:edit:{stored.watch_id}"),
-                        ("🔗 Compartir", f"w:share:{stored.watch_id}"),
+                        (t(self.lang, "btn_edit"), f"w:edit:{stored.watch_id}"),
+                        (t(self.lang, "btn_share"), f"w:share:{stored.watch_id}"),
                     ],
                 ],
                 html=True,
@@ -499,58 +493,58 @@ class Bot:
         watch_id, field = self.edits.pop(chat_id)
         stored = self.store.get(chat_id, watch_id)
         if stored is None:
-            self._say(chat_id, "Esa alerta ya no existe.")
+            self._say(chat_id, t(self.lang, "alert_gone"))
             return
         watch = stored.watch
         updated: Watch
         if field == "price":
-            amount, error = flow.parse_price(text)
+            amount, error = flow.parse_price(text, lang=self.lang)
             if error:
                 self.edits[chat_id] = (watch_id, field)
                 self._say(chat_id, error, html=True)
                 return
             updated = replace(watch, max_price=amount)
-            detail = f"precio máximo {flow.fmt_price(amount) if amount else 'sin límite'}"
+            budget = flow.fmt_price(amount) if amount else t(self.lang, "no_limit")
+            detail = t(self.lang, "edit_detail_price", budget=budget)
         elif field == "dates":
             window = self._parse_dates(text)
             if window is None:
                 self.edits[chat_id] = (watch_id, field)
-                self._say(
-                    chat_id,
-                    "No entiendo esas fechas. Prueba <b>diciembre</b>, "
-                    "<b>última semana de diciembre</b> o <b>23/12 a 2/1</b>.",
-                    html=True,
-                )
+                self._say(chat_id, t(self.lang, "edit_err_dates"), html=True)
                 return
             start, end = window
-            month = flow.month_label(f"{start.year:04d}-{start.month:02d}")
+            month = flow.month_label(f"{start.year:04d}-{start.month:02d}", lang=self.lang)
             updated = replace(
                 watch,
                 date_from=start,
                 date_to=end,
-                name=f"{watch.route_label} · {month}",
+                name=f"{watch.route_label(lang=self.lang)} · {month}",
             )
-            detail = f"del {start:%d/%m/%Y} al {end:%d/%m/%Y}"
+            detail = t(
+                self.lang,
+                "edit_detail_dates",
+                start=f"{start:%d/%m/%Y}",
+                end=f"{end:%d/%m/%Y}",
+            )
         else:
             try:
                 days = parse_weekdays(text)
             except ValueError:
                 self.edits[chat_id] = (watch_id, field)
-                self._say(
-                    chat_id,
-                    "No entiendo esos días. Prueba <b>lun-jue</b>, <b>finde</b> "
-                    "o <b>cualquier día</b>.",
-                    html=True,
-                )
+                self._say(chat_id, t(self.lang, "edit_err_days"), html=True)
                 return
             updated = replace(watch, depart_weekdays=days)
-            detail = f"salidas {flow.format_weekdays(days)}" if days else "cualquier día"
+            detail = (
+                t(self.lang, "edit_detail_days", days=flow.format_weekdays(days, lang=self.lang))
+                if days
+                else t(self.lang, "any_day_lower")
+            )
 
         self.store.update_watch(chat_id, watch_id, updated)
         self._say(
             chat_id,
-            f"✅ Actualizada: <b>{updated.name}</b>\n{detail}",
-            keyboard=[[("📋 Mis alertas", "nav:list")]],
+            t(self.lang, "edit_updated", name=updated.name, detail=detail),
+            keyboard=[[((t(self.lang, "btn_my_alerts")), "nav:list")]],
             html=True,
         )
 
@@ -568,7 +562,7 @@ class Bot:
         _, action, watch_id = data.split(":", 2)
         stored = self.store.get(chat_id, watch_id)
         if stored is None:
-            self._say(chat_id, "Esa alerta ya no existe.")
+            self._say(chat_id, t(self.lang, "alert_gone"))
             return
 
         if action == "share":
@@ -578,11 +572,14 @@ class Bot:
         if action == "edit":
             self._say(
                 chat_id,
-                f"<b>{stored.watch.name}</b>\n¿Qué quieres cambiar?",
+                t(self.lang, "edit_prompt", name=stored.watch.name),
                 keyboard=[
-                    [("💸 Precio", f"w:edp:{watch_id}"), ("🗓 Fechas", f"w:edf:{watch_id}")],
-                    [("📅 Días de salida", f"w:edd:{watch_id}")],
-                    [("↩️ Volver", "nav:list")],
+                    [
+                        (t(self.lang, "btn_edit_price"), f"w:edp:{watch_id}"),
+                        (t(self.lang, "btn_edit_dates"), f"w:edf:{watch_id}"),
+                    ],
+                    [(t(self.lang, "btn_edit_days"), f"w:edd:{watch_id}")],
+                    [(t(self.lang, "btn_back"), "nav:list")],
                 ],
                 html=True,
             )
@@ -592,50 +589,44 @@ class Bot:
             self.edits[chat_id] = (watch_id, "price")
             self._say(
                 chat_id,
-                f"Precio máximo por persona para <b>{stored.watch.name}</b>\n"
-                "Escríbelo (<b>60</b>) o <b>sin límite</b>.",
+                t(self.lang, "edit_ask_price", name=stored.watch.name),
                 html=True,
             )
             return
 
         if action == "edf":
             self.edits[chat_id] = (watch_id, "dates")
-            self._say(
-                chat_id,
-                "¿Nuevas fechas?\n"
-                "<b>diciembre</b> · <b>última semana de diciembre</b> · <b>23/12 a 2/1</b>",
-                html=True,
-            )
+            self._say(chat_id, t(self.lang, "edit_ask_dates"), html=True)
             return
 
         if action == "edd":
             self.edits[chat_id] = (watch_id, "days")
-            self._say(
-                chat_id,
-                "¿Qué días sales? <b>lun-jue</b>, <b>finde</b>, <b>vie-lun</b> "
-                "o <b>cualquier día</b>.",
-                html=True,
-            )
+            self._say(chat_id, t(self.lang, "edit_ask_days"), html=True)
             return
 
         if action == "pause":
             self.store.set_active(chat_id, watch_id, False)
-            self._say(chat_id, f"⏸ Pausada: <b>{stored.watch.name}</b>", html=True)
+            self._say(chat_id, t(self.lang, "paused_watch", name=stored.watch.name), html=True)
         elif action == "resume":
             self.store.set_active(chat_id, watch_id, True)
-            self._say(chat_id, f"▶️ Activa otra vez: <b>{stored.watch.name}</b>", html=True)
+            self._say(chat_id, t(self.lang, "resumed_watch", name=stored.watch.name), html=True)
         elif action == "del":
             self._say(
                 chat_id,
-                f"¿Borrar <b>{stored.watch.name}</b>?",
-                keyboard=[[("Sí, borrar", f"w:delok:{watch_id}"), ("No", f"w:deln:{watch_id}")]],
+                t(self.lang, "confirm_delete_watch", name=stored.watch.name),
+                keyboard=[
+                    [
+                        (t(self.lang, "btn_yes_delete"), f"w:delok:{watch_id}"),
+                        (t(self.lang, "btn_no"), f"w:deln:{watch_id}"),
+                    ]
+                ],
                 html=True,
             )
         elif action == "delok":
             self.store.delete(chat_id, watch_id)
-            self._say(chat_id, "🗑 Borrada.")
+            self._say(chat_id, t(self.lang, "watch_deleted"))
         elif action == "deln":
-            self._say(chat_id, "Nada borrado.")
+            self._say(chat_id, t(self.lang, "nothing_deleted"))
         elif action == "check":
             self._check(chat_id, [stored.watch])
 
@@ -645,16 +636,15 @@ class Bot:
         if watch is None:
             self._say(
                 chat_id,
-                "Ese enlace ya no existe. Puedes crear tu alerta en /new.",
-                keyboard=[[("➕ Nueva alerta", "nav:new")]],
+                t(self.lang, "share_missing"),
+                keyboard=[[(t(self.lang, "btn_new_alert"), "nav:new")]],
             )
             return
         self.store.add_watch(chat_id, watch)
         self._say(
             chat_id,
-            f"✅ Te he copiado la alerta <b>{watch.name}</b>\n"
-            "La reviso con tu mismo intervalo y te aviso solo a ti.",
-            keyboard=[[("📋 Mis alertas", "nav:list")]],
+            t(self.lang, "share_copied", name=watch.name),
+            keyboard=[[(t(self.lang, "btn_my_alerts"), "nav:list")]],
             html=True,
         )
 
@@ -665,14 +655,12 @@ class Bot:
             self._get_me().get("username") if self.username is None else None
         )
         if not username:
-            self._say(chat_id, "No puedo generar el enlace ahora mismo; inténtalo en un rato.")
+            self._say(chat_id, t(self.lang, "share_unavailable"))
             return
         link = f"https://t.me/{username}?start=w_{token}"
         self._say(
             chat_id,
-            f"🔗 <b>{stored.watch.name}</b>\n"
-            f"<code>{link}</code>\n\n"
-            "Quien lo abra se lleva una copia de la alerta a su chat.",
+            t(self.lang, "share_link", name=stored.watch.name, link=link),
             html=True,
         )
 
@@ -700,7 +688,7 @@ class Bot:
             self._say(
                 chat_id,
                 "\n".join(lines),
-                keyboard=[[("📋 Mis alertas", "nav:list")]],
+                keyboard=[[(t(self.lang, "btn_my_alerts"), "nav:list")]],
                 html=True,
             )
             self.store.set_meta(f"nudge:{chat_id}", moment.isoformat(timespec="seconds"))
@@ -721,20 +709,23 @@ class Bot:
         rows = [(stored, entry) for stored, entry in rows if entry is not None]
         if not rows:
             return None
-        lines = ["👀 <b>Sigo mirando</b>"]
+        lines = [t(self.lang, "nudge_header")]
         for stored, entry in rows[:4]:
             cheapest, seen, _last = entry or (None, 0, None)
             if cheapest is None:
                 continue
             lines.append(
-                f"· {stored.watch.name} — {seen} búsquedas, mínimo {flow.fmt_price(cheapest)}"
+                t(
+                    self.lang,
+                    "nudge_row",
+                    name=stored.watch.name,
+                    seen=seen,
+                    price=flow.fmt_price(cheapest),
+                )
             )
         if len(lines) == 1:
             return None
-        lines.append(
-            "\nNada ha bajado de tu tope esta semana. Si el tope se quedó corto, "
-            "cámbialo en /list → ✏️ Editar."
-        )
+        lines.append(t(self.lang, "nudge_footer"))
         return lines
 
     # -- history -----------------------------------------------------------
@@ -743,17 +734,20 @@ class Bot:
         if not watches:
             self._say(
                 chat_id,
-                "Todavía no hay precios guardados: crea una alerta con /new.",
-                keyboard=[[("➕ Nueva alerta", "nav:new")]],
+                t(self.lang, "history_no_watches"),
+                keyboard=[[(t(self.lang, "btn_new_alert"), "nav:new")]],
                 html=True,
             )
             return
         if argument.strip().isdigit() and not 1 <= int(argument.strip()) <= len(watches):
-            self._say(chat_id, f"No hay alerta número {int(argument.strip())}. /list para verlas.")
+            self._say(
+                chat_id,
+                t(self.lang, "history_bad_index", index=int(argument.strip())),
+            )
             return
         database = self.store.chat_db(chat_id)
         if not database.exists():
-            self._say(chat_id, "Aún no he consultado ninguna de tus alertas.")
+            self._say(chat_id, t(self.lang, "history_no_checks"))
             return
         detail_rows = None
         with Store(database) as store:
@@ -761,7 +755,7 @@ class Bot:
             if argument.strip().isdigit():
                 index = int(argument.strip())
                 if not 1 <= index <= len(watches):
-                    self._say(chat_id, f"No hay alerta número {index}. /list para verlas.")
+                    self._say(chat_id, t(self.lang, "history_bad_index", index=index))
                     return
                 detail_rows = store.history(watches[index - 1].watch.name, limit=12)
 
@@ -769,7 +763,8 @@ class Bot:
             chosen = watches[int(argument.strip()) - 1]
             if not detail_rows:
                 self._say(
-                    chat_id, f"Sin precios guardados todavía para <b>{chosen.watch.name}</b>."
+                    chat_id,
+                    t(self.lang, "history_empty_watch", name=chosen.watch.name),
                 )
                 return
             lines = [f"<b>{chosen.watch.name}</b>"]
@@ -780,27 +775,47 @@ class Bot:
                 if row["return_date"]:
                     trip += f" → {row['return_date'][8:10]}/{row['return_date'][5:7]}"
                 lines.append(
-                    f"· {trip} · {flow.fmt_price(price)} · {row['provider']}"
-                    f" · visto {when:%d/%m %H:%M}"
+                    t(
+                        self.lang,
+                        "history_detail_row",
+                        trip=trip,
+                        price=flow.fmt_price(price),
+                        provider=row["provider"],
+                        when=f"{when:%d/%m %H:%M}",
+                    )
                 )
             cheapest = min(Decimal(str(row["price"])) for row in detail_rows)
-            lines.append(f"\n🥇 Mínimo de estas {len(detail_rows)}: {flow.fmt_price(cheapest)}")
+            lines.append(
+                t(
+                    self.lang,
+                    "history_detail_min",
+                    count=len(detail_rows),
+                    cheapest=flow.fmt_price(cheapest),
+                )
+            )
             self._say(chat_id, "\n".join(lines), html=True)
             return
 
-        lines = ["<b>Precios guardados</b>"]
+        lines = [t(self.lang, "history_header")]
         for index, stored in enumerate(watches, start=1):
             entry = stats.get(stored.watch.name)
             if entry is None:
-                lines.append(f"{index}. {stored.watch.name} — sin datos aún")
+                lines.append(t(self.lang, "history_row_empty", index=index, name=stored.watch.name))
                 continue
             cheapest, seen, last = entry
-            stamp = f", último {last:%d/%m %H:%M}" if last else ""
+            stamp = t(self.lang, "history_last_stamp", when=f"{last:%d/%m %H:%M}") if last else ""
             lines.append(
-                f"{index}. <b>{stored.watch.name}</b>\n"
-                f"   mínimo {flow.fmt_price(cheapest)} · {seen} precios{stamp}"
+                t(
+                    self.lang,
+                    "history_row",
+                    index=index,
+                    name=stored.watch.name,
+                    cheapest=flow.fmt_price(cheapest),
+                    seen=seen,
+                    stamp=stamp,
+                )
             )
-        lines.append("\n/historial 1 para el detalle de la primera.")
+        lines.append(t(self.lang, "history_footer"))
         self._say(chat_id, "\n".join(lines), html=True)
 
     def _best_by_watch(self, chat_id: int) -> dict[str, tuple[Decimal, date, str]]:
@@ -813,15 +828,15 @@ class Bot:
     def _stats(self, chat_id: int) -> None:
         admin = self.env.get("ADMIN_CHAT_ID", "").strip()
         if not admin or str(chat_id) != admin:
-            self._say(chat_id, "Ese comando es solo para el administrador del bot.")
+            self._say(chat_id, t(self.lang, "stats_admin_only"))
             return
         counts = self.store.counts()
         lines = [
-            "<b>Números del bot</b>",
-            f"· Usuarios: {counts['users']}",
-            f"· Alertas activas: {counts['watches']}",
+            t(self.lang, "stats_header"),
+            t(self.lang, "stats_users", count=counts["users"]),
+            t(self.lang, "stats_active_watches", count=counts["watches"]),
             "",
-            "<b>De dónde vienen</b>",
+            t(self.lang, "stats_sources_header"),
         ]
         for source, amount in self.store.sources():
             lines.append(f"· {source}: {amount}")
@@ -831,48 +846,52 @@ class Bot:
         watches = self.store.watches(chat_id)
         active = [stored for stored in watches if stored.active]
         providers = ", ".join(
-            f"{name} {'✅' if provider.available(self.env) else '⚠️ sin clave'}"
+            f"{name} {'✅' if provider.available(self.env) else t(self.lang, 'provider_no_key')}"
             for name, provider in sorted(PROVIDERS.items())
         )
         last = self.store.last_run(chat_id)
         lines = [
-            "<b>Estado</b>",
-            f"· Alertas: {len(active)} activas de {len(watches)}",
-            f"· Reviso cada {self.store.interval(chat_id)} min",
-            f"· Modo: {self.env.get('FLIGHTWATCH_MODE', 'personal')}",
-            f"· Canal: {self.env.get('CHANNEL_ID', 'apagado')}",
-            f"· Proveedores: {providers}",
+            t(self.lang, "status_header"),
+            t(self.lang, "status_watches", active=len(active), total=len(watches)),
+            t(self.lang, "status_interval", interval=self.store.interval(chat_id)),
+            t(self.lang, "status_mode", mode=self.env.get("FLIGHTWATCH_MODE", "personal")),
+            t(
+                self.lang,
+                "status_channel",
+                channel=self.env.get("CHANNEL_ID", t(self.lang, "channel_off")),
+            ),
+            t(self.lang, "status_providers", providers=providers),
             (
-                f"· Último chequeo: {last:%d/%m %H:%M}h"
+                t(self.lang, "status_last_check", when=f"{last:%d/%m %H:%M}")
                 if last
-                else "· Último chequeo: todavía ninguno"
+                else t(self.lang, "status_last_none")
             ),
         ]
         best = self._best_by_watch(chat_id)
         if best:
             watch_name, (price, day, destination) = min(best.items(), key=lambda item: item[1][0])
             best_line = f"{flow.fmt_price(price)} · {watch_name} ({destination}, {day:%d/%m})"
-            lines.append(f"· Mejor visto: {best_line}")
+            lines.append(t(self.lang, "status_best_seen", best=best_line))
         self._say(chat_id, "\n".join(lines), html=True)
 
     # -- searching ---------------------------------------------------------
     def _check(self, chat_id: int, watches: list[Watch]) -> None:
         if not watches:
-            self._say(chat_id, "No hay alertas activas que buscar. /new para crear una.")
+            self._say(chat_id, t(self.lang, "check_no_watches"))
             return
-        self._say(chat_id, "🔍 Buscando…")
+        self._say(chat_id, t(self.lang, "check_searching"))
         result = self._run(chat_id, watches)
         self.store.mark_run(chat_id)
         if result.alerts:
-            self._say(chat_id, "Lo nuevo, arriba. Y esto es todo lo que encaja ahora mismo:")
+            self._say(chat_id, t(self.lang, "check_new_above"))
         self._snapshot(chat_id, watches, errors=result.errors)
 
     MAX_SNAPSHOT = 4
 
     @staticmethod
-    def _where(fare: Fare) -> str:
-        """Destination as a human line: the airport code alone says nothing on «donde sea»."""
-        name = airports.format_airport(fare.destination).split(" (")[0].strip()
+    def _where(fare: Fare, *, lang: str = DEFAULT_LANG) -> str:
+        """Destination as a human line: the airport code alone says nothing on «anywhere»."""
+        name = airports.format_airport(fare.destination, lang=lang).split(" (")[0].strip()
         if name.upper() == fare.destination.upper():  # unknown code: trust the provider
             name = (fare.destination_name or "").split(" · ")[0].split(" (")[0].strip()
         return f"{name or fare.destination} · {fare.destination}"
@@ -898,9 +917,9 @@ class Bot:
                     if len([row for row in rows if row[0] is watch]) >= self.MAX_SNAPSHOT:
                         break
         if not rows:
-            lines = ["🔎 <b>Ahora mismo</b>", "", "Nada encaja con tus alertas en este momento."]
+            lines = [t(self.lang, "snapshot_header"), "", t(self.lang, "snapshot_empty")]
         else:
-            lines = ["🔎 <b>Ahora mismo</b>", ""]
+            lines = [t(self.lang, "snapshot_header"), ""]
             current_watch: Watch | None = None
             for watch, fare, previous in rows:
                 if watch is not current_watch:
@@ -910,12 +929,12 @@ class Bot:
                 if fare.return_date:
                     trip += f" → {fare.return_date:%d/%m}"
                 mark = "🆕" if previous is None else "✅"
-                where = self._where(fare)
+                where = self._where(fare, lang=self.lang)
                 if fare.booking_url:
                     where = f'<a href="{escape(fare.booking_url, quote=True)}">{where}</a>'
                 line = f"{mark} {trip} · {flow.fmt_price(fare.price)} · {where} · {fare.provider}"
                 if previous is not None:
-                    line += f" · te lo envié el {previous[1]:%d/%m}"
+                    line += t(self.lang, "snapshot_sent_on", when=f"{previous[1]:%d/%m}")
                 lines.append(line)
         if problems:
             lines.append("")
@@ -923,7 +942,12 @@ class Bot:
         self._say(
             chat_id,
             "\n".join(lines),
-            keyboard=[[("📋 Mis alertas", "nav:list"), ("➕ Nueva alerta", "nav:new")]],
+            keyboard=[
+                [
+                    (t(self.lang, "btn_my_alerts"), "nav:list"),
+                    (t(self.lang, "btn_new_alert"), "nav:new"),
+                ]
+            ],
             html=True,
         )
 
@@ -935,20 +959,23 @@ class Bot:
         if command in {"/start", "/start@", "start"}:
             self._say(
                 chat_id,
-                WELCOME.format(interval=self.store.interval(chat_id)),
+                t(self.lang, "welcome", interval=self.store.interval(chat_id)),
                 keyboard=[
-                    [("➕ Nueva alerta", "nav:new"), ("📋 Mis alertas", "nav:list")],
-                    [("🔎 Ahora", "nav:now")],
+                    [
+                        (t(self.lang, "btn_new_alert"), "nav:new"),
+                        (t(self.lang, "btn_my_alerts"), "nav:list"),
+                    ],
+                    [(t(self.lang, "btn_now"), "nav:now")],
                 ],
                 html=True,
             )
         elif command == "/help":
-            self._say(chat_id, HELP, html=True)
+            self._say(chat_id, t(self.lang, "help"), html=True)
         elif command == "/new":
             self._start_new(chat_id)
         elif command == "/list":
             self._list(chat_id)
-        elif command in {"/historial", "/hist"}:
+        elif command in {"/historial", "/hist", "/history"}:
             self._history(chat_id, argument)
         elif command == "/check":
             self._check(
@@ -958,9 +985,9 @@ class Bot:
             self._forget_prompt(chat_id)
         elif command == "/cancel":
             if self.drafts.pop(chat_id, None) is None:
-                self._say(chat_id, "No había nada a medias.")
+                self._say(chat_id, t(self.lang, "cancel_nothing"))
             else:
-                self._say(chat_id, "Cancelado.")
+                self._say(chat_id, t(self.lang, "cancel_ok"))
         elif command == "/stats":
             self._stats(chat_id)
         elif command == "/status":
@@ -973,17 +1000,27 @@ class Bot:
             counts = self.store.counts()
             self._say(
                 chat_id,
-                f"FlightWatch {__version__}\n"
-                f"{counts['users']} usuarios · {counts['watches']} alertas activas",
+                t(
+                    self.lang,
+                    "version_line",
+                    version=__version__,
+                    users=counts["users"],
+                    watches=counts["watches"],
+                ),
             )
         else:
-            self._say(chat_id, "No conozco ese comando. /help para ver la lista.")
+            self._say(chat_id, t(self.lang, "unknown_command"))
 
     def _forget_prompt(self, chat_id: int) -> None:
         self._say(
             chat_id,
-            "Esto borra tus alertas, tu historial de precios y tu registro en el bot.\n¿Seguro?",
-            keyboard=[[("Sí, borrar todo", "forget:yes"), ("No", "forget:no")]],
+            t(self.lang, "forget_prompt"),
+            keyboard=[
+                [
+                    (t(self.lang, "btn_yes_delete_all"), "forget:yes"),
+                    (t(self.lang, "btn_no"), "forget:no"),
+                ]
+            ],
             html=True,
         )
 
@@ -995,55 +1032,56 @@ class Bot:
             database.unlink(missing_ok=True)
         except OSError as exc:
             log.warning("could not remove %s: %s", database, exc)
-        self._say(chat_id, "🗑 Borrado todo. Si vuelves, /start y empezamos de cero.")
+        self._say(chat_id, t(self.lang, "forget_done"))
 
     def _set_interval(self, chat_id: int, argument: str) -> None:
         if not argument:
             self._say(
                 chat_id,
-                f"Ahora mismo reviso tus rutas cada {self.store.interval(chat_id)} min.\n"
-                "Cámbialo con /interval 90 (mínimo 30, máximo 1440).",
+                t(self.lang, "interval_current", interval=self.store.interval(chat_id)),
             )
             return
         try:
             minutes = int(argument.split()[0])
         except (ValueError, IndexError):
-            self._say(chat_id, "Necesito un número de minutos: /interval 90")
+            self._say(chat_id, t(self.lang, "interval_bad_arg"))
             return
         if not 30 <= minutes <= 1440:
-            self._say(chat_id, "Entre 30 y 1440 minutos (24 h). Nada más agresivo, por favor.")
+            self._say(chat_id, t(self.lang, "interval_out_of_range"))
             return
         self.store.set_interval(chat_id, minutes)
-        self._say(chat_id, f"✅ Revisaré tus rutas cada {minutes} min.")
+        self._say(chat_id, t(self.lang, "interval_updated", minutes=minutes))
 
     def _by_index(self, chat_id: int, command: str, argument: str) -> None:
         watches = self.store.watches(chat_id)
         if not watches:
-            self._say(chat_id, "No tienes alertas. /new para crear una.")
+            self._say(chat_id, t(self.lang, "by_index_no_watches"))
             return
         try:
             index = int(argument.split()[0])
         except (ValueError, IndexError):
-            self._say(chat_id, f"Dime cuál: {command} 1 (mira /list para los números).")
+            self._say(chat_id, t(self.lang, "by_index_bad_arg", command=command))
             return
         stored = self.store.get_by_index(chat_id, index)
         if stored is None:
-            self._say(chat_id, f"No hay alerta número {index}. /list para ver las que tienes.")
+            self._say(chat_id, t(self.lang, "by_index_missing", index=index))
             return
         if command == "/pause":
             self.store.set_active(chat_id, stored.watch_id, False)
-            self._say(chat_id, f"⏸ Pausada: <b>{stored.watch.name}</b>", html=True)
+            self._say(chat_id, t(self.lang, "paused_watch", name=stored.watch.name), html=True)
         elif command == "/resume":
             self.store.set_active(chat_id, stored.watch_id, True)
-            self._say(chat_id, f"▶️ Activa: <b>{stored.watch.name}</b>", html=True)
+            self._say(
+                chat_id, t(self.lang, "resumed_watch_short", name=stored.watch.name), html=True
+            )
         else:
             self._say(
                 chat_id,
-                f"¿Borrar <b>{stored.watch.name}</b>?",
+                t(self.lang, "confirm_delete_watch", name=stored.watch.name),
                 keyboard=[
                     [
-                        ("Sí, borrar", f"w:delok:{stored.watch_id}"),
-                        ("No", f"w:deln:{stored.watch_id}"),
+                        (t(self.lang, "btn_yes_delete"), f"w:delok:{stored.watch_id}"),
+                        (t(self.lang, "btn_no"), f"w:deln:{stored.watch_id}"),
                     ]
                 ],
                 html=True,

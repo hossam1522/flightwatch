@@ -166,7 +166,7 @@ class WeekdayTest(unittest.TestCase):
             )
             watch = load_config(path).watches[0]
         self.assertEqual(watch.depart_weekdays, (0, 1, 2, 3))
-        self.assertIn("sale lun-jue", watch.route_label)
+        self.assertIn("sale lun-jue", watch.route_label(lang="es"))
         monday = make_fare(departure=date(2027, 3, 1), destination="BUD")
         friday = make_fare(departure=date(2027, 3, 5), destination="BUD")
         self.assertTrue(watch.allows(monday))
@@ -195,7 +195,7 @@ class MultiCityTest(unittest.TestCase):
         self.assertEqual(watch.origins, ("MAD",))
         self.assertEqual(watch.destinations, ())
         self.assertEqual(watch.leg_stay_days, 3)
-        self.assertEqual(watch.route_label, "MAD → FCO → VCE → MAD")
+        self.assertEqual(watch.route_label(), "MAD → FCO → VCE → MAD")
 
     def test_route_needs_two_legs_and_distinct_stops(self) -> None:
         base = """
@@ -244,7 +244,7 @@ class CountryScopeTest(unittest.TestCase):
         )
         self.assertEqual(watch.destinations, ())
         self.assertEqual(watch.destination_country, "IT")
-        self.assertIn("Italia", watch.route_label)
+        self.assertIn("Italia", watch.route_label(lang="es"))
         self.assertTrue(watch.allows(make_fare(destination="FCO", departure=date(2027, 3, 10))))
         self.assertFalse(watch.allows(make_fare(destination="LIS", departure=date(2027, 3, 10))))
 

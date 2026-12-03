@@ -150,12 +150,13 @@ def _webhook(env: Mapping[str, str]) -> Transport | None:
 
 def render_alert(alert: Alert, lang: str = "en") -> str:
     """One alert block: route, dates, price, why it matters, and where to book."""
-    strings = STRINGS.get(lang, STRINGS["en"])
+    norm = "es" if (lang or "").strip().lower().startswith("es") else "en"
+    strings = STRINGS[norm]
     fare, watch = alert.fare, alert.watch
     lines = [f"▸ {watch.name}"]
     if fare.note:
         # Multi-city: the chain says more than "MAD → MAD"
-        route = watch.route_label
+        route = watch.route_label(lang=norm)
     else:
         route = f"{fare.origin} → {fare.destination}"
         if fare.destination_name:
@@ -163,13 +164,13 @@ def render_alert(alert: Alert, lang: str = "en") -> str:
     lines.append(route)
 
     if fare.return_date is None:
-        lines.append(f"🗓 {fmt_date(fare.departure, lang)} · {strings['one_way']}")
+        lines.append(f"🗓 {fmt_date(fare.departure, norm)} · {strings['one_way']}")
     else:
         nights = fare.trip_days or 0
-        plural = "" if nights == 1 else ("s" if lang == "en" else "s")
+        plural = "" if nights == 1 else "s"
         nights_text = strings["nights"].format(n=nights, s=plural)
         lines.append(
-            f"🗓 {fmt_date(fare.departure, lang)} → {fmt_date(fare.return_date, lang)}"
+            f"🗓 {fmt_date(fare.departure, norm)} → {fmt_date(fare.return_date, norm)}"
             f" · {nights_text}"
         )
 
@@ -185,7 +186,7 @@ def render_alert(alert: Alert, lang: str = "en") -> str:
 
     if alert.reason == "drop" and alert.previous_price is not None:
         drop = (alert.previous_price - fare.price) / alert.previous_price * 100
-        when = fmt_date(alert.previous_at.date(), lang) if alert.previous_at else "-"
+        when = fmt_date(alert.previous_at.date(), norm) if alert.previous_at else "-"
         lines.append(
             strings["down"].format(
                 pct=drop,
@@ -194,7 +195,7 @@ def render_alert(alert: Alert, lang: str = "en") -> str:
             )
         )
     elif alert.best_price is not None and alert.best_price > fare.price:
-        when = fmt_date(alert.best_at.date(), lang) if alert.best_at else "-"
+        when = fmt_date(alert.best_at.date(), norm) if alert.best_at else "-"
         lines.append(
             strings["new_low"].format(price=fmt_money(alert.best_price, fare.currency), when=when)
         )
@@ -222,12 +223,13 @@ def render_messages(
     """Group alert blocks into as few messages as the channel's size limit allows."""
     if not alerts:
         return []
-    strings = STRINGS.get(lang, STRINGS["en"])
+    norm = "es" if (lang or "").strip().lower().startswith("es") else "en"
+    strings = STRINGS[norm]
     header = strings["header"].format(count=len(alerts), s="" if len(alerts) == 1 else "s")
     messages: list[str] = []
     current = header
     for alert in alerts:
-        block = "\n\n" + render_alert(alert, lang)
+        block = "\n\n" + render_alert(alert, norm)
         if len(current) + len(block) > max_chars and current != header:
             messages.append(current)
             current = f"{header} (cont.){block}"
@@ -273,4 +275,4 @@ def describe_watch(watch: Watch) -> str:
     )
     kind = "round trip" if watch.round_trip else "one way"
     providers = ", ".join(watch.providers)
-    return f"{watch.name}: {watch.route_label} · {window} · {kind} · {budget} · {providers}"
+    return f"{watch.name}: {watch.route_label()} · {window} · {kind} · {budget} · {providers}"

@@ -29,11 +29,11 @@ CORRIDORS: tuple[tuple[str, ...], ...] = (
 )
 
 
-def corridor_label(corridor: tuple[str, ...]) -> str:
-    return "–".join(format_airport(code).split(" (")[0] for code in corridor)
+def corridor_label(corridor: tuple[str, ...], *, lang: str = "en") -> str:
+    return "–".join(format_airport(code, lang=lang).split(" (")[0] for code in corridor)
 
 
-def suggest_return(destination: str, *, limit: int = 3) -> list[tuple[str, str]]:
+def suggest_return(destination: str, *, limit: int = 3, lang: str = "en") -> list[tuple[str, str]]:
     """Airports worth returning from after landing at ``destination``.
 
     Returns ``[(airport, "Viena · Praga–Viena–Budapest"), …]`` with the cities that
@@ -49,6 +49,6 @@ def suggest_return(destination: str, *, limit: int = 3) -> list[tuple[str, str]]
         others = after or corridor[:index][::-1]
         for candidate in others:
             if candidate != code and all(candidate != existing for existing, _ in suggestions):
-                city = format_airport(candidate).split(" (")[0]
-                suggestions.append((candidate, f"{city} · {corridor_label(corridor)}"))
+                city = format_airport(candidate, lang=lang).split(" (")[0]
+                suggestions.append((candidate, f"{city} · {corridor_label(corridor, lang=lang)}"))
     return suggestions[:limit]

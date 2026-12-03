@@ -278,7 +278,7 @@ Splitting per chat means the watch name rendered in an alert is the human name (
 
 **Polling, not webhooks.** Long polling needs no public URL, no TLS certificate and no reverse proxy — the whole bot is one outbound connection, which is what makes it runnable behind a home router. The cost is one process that stays up; the scheduler lives in that same process.
 
-**Localisation.** `notify.render_alert(alert, lang="es")`, `render_messages(..., lang=...)` and `dispatch(..., lang=...)` take a language; the bot passes `es`, the CLI keeps `en`. Dates are localised in `models.fmt_date(value, lang)`.
+**Localisation.** `bot/i18n.py` holds the flat `en`/`es` message catalog (`STRINGS`), `resolve_lang()` (anything starting with `es` → Spanish, everything else → English), and `t(lang, key, **kwargs)` which falls back `lang → en → key` and returns the raw template if a placeholder is missing; an import-time check raises `RuntimeError` if the two catalogs ever diverge. `Bot` reads `FLIGHTWATCH_LANG` from its resolved env and threads `self.lang` through `bot/flow.py`, `bot/draft.py`, `bot/calendar.py`, `bot/places.py`, data labels (`countries.country_name`, `weekdays.format_weekdays`, `airports.format_airport`, `Watch.route_label()`), and `engine.run(..., lang=...)` / `notify.render_alert(..., lang=...)`. Input parsers (`parse_month`, `parse_price`, `parse_date_range`, `parse_weekdays`, `country_code`, `search_airports`) deliberately stay bilingual regardless of the UI language so a user on an English UI can still type `"marzo"`, `"lun-jue"`, or `"Málaga"`.
 
 ## Testing strategy
 
@@ -327,3 +327,4 @@ The three Ryanair fixtures are captured from the live endpoint, which is what ke
   (`GFWEB_MAX_REQUESTS`) and a 12 h cache keep it polite; a failed date is skipped, never fatal.
 - Ryanair round-trip prices are the sum of the two cheapest legs, not a quoted combination (see above).
 - "Anywhere" is capped by Ryanair at 50 fares per window, so an anywhere-watch is a "best of" rather than an exhaustive search.
+- The command descriptions shown in Telegram's menu are set in BotFather, not by this code (though `setMyCommands` sends localised descriptions on startup).

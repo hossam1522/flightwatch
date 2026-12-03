@@ -6,24 +6,32 @@ import calendar
 from datetime import date
 
 from .draft import Draft
+from .i18n import DEFAULT_LANG, resolve_lang, t
 from .parsing import _month_bounds, _shift_month, month_label
 
 BLANK = (" ", "f:cal:noop")
+_WEEKDAY_INITIALS = {
+    "en": ("M", "T", "W", "T", "F", "S", "S"),
+    "es": ("L", "M", "X", "J", "V", "S", "D"),
+}
 
 
-def _calendar_keyboard(draft: Draft, today: date) -> list[list[tuple[str, str]]]:
+def _calendar_keyboard(
+    draft: Draft, today: date, *, lang: str = DEFAULT_LANG
+) -> list[list[tuple[str, str]]]:
     """A month grid: header, weekday initials, days, and a footer."""
     month = draft.cal_month or today.strftime("%Y-%m")
     year, number = (int(part) for part in month.split("-"))
     prev_year, prev_month = _shift_month(year, number, -1)
     next_year, next_month = _shift_month(year, number, 1)
+    initials = _WEEKDAY_INITIALS[resolve_lang(lang)]
     rows: list[list[tuple[str, str]]] = [
         [
             ("◀️", f"f:cal:nav:{prev_year:04d}-{prev_month:02d}"),
-            (month_label(month), "f:cal:noop"),
+            (month_label(month, lang=lang), "f:cal:noop"),
             ("▶️", f"f:cal:nav:{next_year:04d}-{next_month:02d}"),
         ],
-        [(initial, "f:cal:noop") for initial in ("L", "M", "X", "J", "V", "S", "D")],
+        [(initial, "f:cal:noop") for initial in initials],
     ]
     week: list[tuple[str, str]] = [BLANK] * date(year, number, 1).weekday()
     for day in range(1, calendar.monthrange(year, number)[1] + 1):
@@ -39,14 +47,16 @@ def _calendar_keyboard(draft: Draft, today: date) -> list[list[tuple[str, str]]]
             week = []
     if week:
         rows.append(week + [BLANK] * (7 - len(week)))
-    footer: list[tuple[str, str]] = [("🗓 Todo el mes", f"f:cal:month:{month}")]
+    footer: list[tuple[str, str]] = [(t(lang, "btn_all_month"), f"f:cal:month:{month}")]
     if draft.cal_start:
-        footer.insert(0, ("↩️ Empezar de nuevo", "f:cal:reset"))
+        footer.insert(0, (t(lang, "btn_cal_reset"), "f:cal:reset"))
     rows.append(footer)
     return rows
 
 
-def _calendar_callback(draft: Draft, action: str) -> tuple[Draft, str | None]:
+def _calendar_callback(
+    draft: Draft, action: str, *, lang: str = DEFAULT_LANG
+) -> tuple[Draft, str | None]:
     today = date.today()
     if action == "noop":
         return draft, None
@@ -65,7 +75,7 @@ def _calendar_callback(draft: Draft, action: str) -> tuple[Draft, str | None]:
     if action.startswith("d:"):
         picked = date.fromisoformat(action.split(":", 1)[1])
         if picked < today:
-            return draft, "Ese día ya pasó. Elige uno de hoy en adelante."
+            return draft, t(lang, "err_past_day")
         if draft.cal_start is None:
             draft.cal_start = picked
             draft.month = f"{picked.year:04d}-{picked.month:02d}"

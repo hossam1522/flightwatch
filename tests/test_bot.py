@@ -58,7 +58,7 @@ class BotTest(unittest.TestCase):
             api=self.api,
             data_dir=self._tmp.name,
             interval_minutes=120,
-            env={"CACHE_TTL_SECONDS": "0"},
+            env={"CACHE_TTL_SECONDS": "0", "FLIGHTWATCH_LANG": "es"},
         )
         patcher = patch.dict(PROVIDERS, {"ryanair": FakeRyanair})
         patcher.start()
@@ -178,10 +178,15 @@ class BotTest(unittest.TestCase):
         self.say("60")
         self.tap("f:trip:one")
         self.tap("save")
-        reopened = Bot(api=self.api, data_dir=self._tmp.name, interval_minutes=120, env={})
+        reopened = Bot(
+            api=self.api,
+            data_dir=self._tmp.name,
+            interval_minutes=120,
+            env={"FLIGHTWATCH_LANG": "es"},
+        )
         watch = reopened.store.watches(CHAT)[0].watch
         self.assertEqual(watch.destination_country, "IT")
-        self.assertIn("Italia", watch.route_label)
+        self.assertIn("Italia", watch.route_label(lang="es"))
 
     def test_edit_price(self) -> None:
         self.seed_watch()

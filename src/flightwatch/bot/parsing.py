@@ -13,6 +13,8 @@ import unicodedata
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
+from .i18n import DEFAULT_LANG, resolve_lang, t
+
 MONTHS = (
     "ene",
     "feb",
@@ -28,20 +30,46 @@ MONTHS = (
     "dic",
 )
 
+MONTHS_BY_LANG = {
+    "en": ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"),
+    "es": MONTHS,
+}
+
 MONTH_NAMES = {
     "enero": 1,
+    "january": 1,
+    "jan": 1,
     "febrero": 2,
+    "february": 2,
+    "feb": 2,
     "marzo": 3,
+    "march": 3,
     "abril": 4,
+    "april": 4,
+    "apr": 4,
     "mayo": 5,
     "junio": 6,
+    "june": 6,
+    "jun": 6,
     "julio": 7,
+    "july": 7,
+    "jul": 7,
     "agosto": 8,
+    "august": 8,
+    "aug": 8,
     "septiembre": 9,
     "setiembre": 9,
+    "september": 9,
+    "sept": 9,
     "octubre": 10,
+    "october": 10,
+    "oct": 10,
     "noviembre": 11,
+    "november": 11,
+    "nov": 11,
     "diciembre": 12,
+    "december": 12,
+    "dec": 12,
 }
 
 ANYWHERE_WORDS = {
@@ -59,11 +87,15 @@ NO_LIMIT_WORDS = {
     "sin limite",
     "sin límite",
     "sin presupuesto",
+    "no limit",
+    "unlimited",
+    "none",
     "no",
     "-",
     "ninguno",
     "ninguna",
     "any",
+    "any price",
     "no importa",
     "lo que sea",
     "da igual",
@@ -85,13 +117,14 @@ def fmt_price(amount: Decimal) -> str:
     return f"{text} €"
 
 
-def month_label(month: str) -> str:
+def month_label(month: str, *, lang: str = DEFAULT_LANG) -> str:
     year, number = (int(part) for part in month.split("-"))
-    return f"{MONTHS[number - 1]} {year}"
+    names = MONTHS_BY_LANG[resolve_lang(lang)]
+    return f"{names[number - 1]} {year}"
 
 
 def parse_month(text: str, today: date) -> str | None:
-    """Parse ``2027-03``, ``03/2027``, ``marzo``, ``marzo 2027``, ``próximo mes``."""
+    """Parse ``2027-03``, ``03/2027``, ``marzo``, ``march 2027``, ``next month``."""
     value = re.sub(r"\s+", " ", _fold(text))
     if value in {"este mes", "this month", "mes actual"}:
         return f"{today.year:04d}-{today.month:02d}"
@@ -107,7 +140,7 @@ def parse_month(text: str, today: date) -> str | None:
         if match:
             month, year = int(match.group(1)), int(match.group(2))
         else:
-            match = re.fullmatch(r"([a-z]+)(?: de)?(?: (\d{4}))?", value)
+            match = re.fullmatch(r"([a-z]+)(?: (?:de|of))?(?: (\d{4}))?", value)
             if not match:
                 return None
             name, year_text = match.group(1), match.group(2)
@@ -123,7 +156,7 @@ def parse_month(text: str, today: date) -> str | None:
     return f"{year:04d}-{month:02d}"
 
 
-def parse_price(text: str) -> tuple[Decimal | None, str | None]:
+def parse_price(text: str, *, lang: str = DEFAULT_LANG) -> tuple[Decimal | None, str | None]:
     """Parse a budget. ``(None, None)`` means "no limit", which is valid."""
     value = text.strip().lower().replace("€", "").replace("eur", "").strip()
     if _fold(value) in NO_LIMIT_WORDS:
@@ -131,11 +164,11 @@ def parse_price(text: str) -> tuple[Decimal | None, str | None]:
     try:
         amount = Decimal(value.replace(",", "."))
     except InvalidOperation:
-        return None, "Necesito un número, por ejemplo <b>45</b> (o <b>sin límite</b>)."
+        return None, t(lang, "err_price_nan")
     if amount <= 0:
-        return None, "El presupuesto tiene que ser mayor que cero."
+        return None, t(lang, "err_price_nonpositive")
     if amount > 10000:
-        return None, "Ese presupuesto es altísimo; escribe un número por debajo de 10000."
+        return None, t(lang, "err_price_too_high")
     return amount.quantize(Decimal("0.01")), None
 
 
@@ -166,6 +199,12 @@ def _strip_window_words(text: str) -> str:
         "primera semana del",
         "ultima semana",
         "primera semana",
+        "the last week of",
+        "the first week of",
+        "last week of",
+        "first week of",
+        "last week",
+        "first week",
     ):
         value = value.replace(phrase, "")
     return value.strip()
@@ -173,15 +212,27 @@ def _strip_window_words(text: str) -> str:
 
 def _window_shortcut(text: str, month: str) -> tuple[date, date] | None:
     value = _fold(text)
-    if "ultima semana" in value or "finales del mes" in value:
+    if (
+        "ultima semana" in value
+        or "finales del mes" in value
+        or "last week" in value
+        or "end of month" in value
+        or "end of the month" in value
+    ):
         return _window_bounds(month, "last")
-    if "primera semana" in value or "principios del mes" in value:
+    if (
+        "primera semana" in value
+        or "principios del mes" in value
+        or "first week" in value
+        or "start of month" in value
+        or "beginning of month" in value
+    ):
         return _window_bounds(month, "first")
     return None
 
 
 def parse_date_range(text: str, month: str) -> tuple[date, date] | None:
-    """``23-30``, ``del 23 al 30``, ``23/12 a 2/1``, ``23 dic - 2 ene``."""
+    """``23-30``, ``del 23 al 30``, ``23/12 a 2/1``, ``23 dic - 2 ene``, ``23 dec to 2 jan``."""
     value = _fold(text)
     year, month_number = (int(part) for part in month.split("-"))
 
@@ -202,7 +253,7 @@ def parse_date_range(text: str, month: str) -> tuple[date, date] | None:
         return None
 
     match = re.search(
-        r"(\d{1,2})\s*[/-]\s*(\d{1,2})\s*(?:a|al|hasta|-|–)\s*(\d{1,2})\s*[/-]\s*(\d{1,2})",
+        r"(\d{1,2})\s*[/-]\s*(\d{1,2})\s*(?:a|al|hasta|to|-|–)\s*(\d{1,2})\s*[/-]\s*(\d{1,2})",
         value,
     )
     if match:
@@ -212,7 +263,8 @@ def parse_date_range(text: str, month: str) -> tuple[date, date] | None:
         return ordered(start, end)
 
     match = re.search(
-        r"(\d{1,2})\s*(?:de\s*)?([a-z]+)\s*(?:a|al|hasta|-|–)\s*(\d{1,2})\s*(?:de\s*)?([a-z]+)",
+        r"(\d{1,2})\s*(?:(?:de|of)\s*)?([a-z]+)\s*(?:a|al|hasta|to|-|–)\s*"
+        r"(\d{1,2})\s*(?:(?:de|of)\s*)?([a-z]+)",
         value,
     )
     if match:
@@ -224,7 +276,7 @@ def parse_date_range(text: str, month: str) -> tuple[date, date] | None:
             end = build(int(day_to_text), month_to, year)
             return ordered(start, end)
 
-    match = re.search(r"(\d{1,2})\s*(?:a|al|hasta|-|–)\s*(\d{1,2})", value)
+    match = re.search(r"(\d{1,2})\s*(?:a|al|hasta|to|-|–)\s*(\d{1,2})", value)
     if match:
         day_a, day_b = int(match.group(1)), int(match.group(2))
         if day_b < day_a:

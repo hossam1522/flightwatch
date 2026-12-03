@@ -29,13 +29,13 @@ class ParseTest(unittest.TestCase):
 
 class FormatTest(unittest.TestCase):
     def test_labels(self) -> None:
-        self.assertEqual(format_weekdays(None), "")
-        self.assertEqual(format_weekdays((0, 1, 2, 3)), "lun-jue")
-        self.assertEqual(format_weekdays((0, 1, 2, 3, 4)), "lun-vie")
-        self.assertEqual(format_weekdays((5, 6)), "fin de semana")
-        self.assertEqual(format_weekdays((0, 1, 2, 3, 4, 5, 6)), "cualquier día")
-        self.assertEqual(format_weekdays((0, 3)), "lun, jue")
-        self.assertEqual(format_weekdays((2,)), "mié-mié")
+        self.assertEqual(format_weekdays(None, lang="es"), "")
+        self.assertEqual(format_weekdays((0, 1, 2, 3), lang="es"), "lun-jue")
+        self.assertEqual(format_weekdays((0, 1, 2, 3, 4), lang="es"), "lun-vie")
+        self.assertEqual(format_weekdays((5, 6), lang="es"), "fin de semana")
+        self.assertEqual(format_weekdays((0, 1, 2, 3, 4, 5, 6), lang="es"), "cualquier día")
+        self.assertEqual(format_weekdays((0, 3), lang="es"), "lun, jue")
+        self.assertEqual(format_weekdays((2,), lang="es"), "mié-mié")
 
 
 if __name__ == "__main__":

@@ -50,6 +50,7 @@ ALIASES = {
     "weekdays": (0, 1, 2, 3, 4),
     "cualquier dia": (0, 1, 2, 3, 4, 5, 6),
     "cualquier día": (0, 1, 2, 3, 4, 5, 6),
+    "any day": (0, 1, 2, 3, 4, 5, 6),
 }
 
 
@@ -109,16 +110,22 @@ def parse_weekdays(value: object) -> tuple[int, ...] | None:
     return tuple(ordered) if len(ordered) < 7 else None
 
 
-def format_weekdays(days: tuple[int, ...] | None) -> str:
+def format_weekdays(days: tuple[int, ...] | None, *, lang: str = "en") -> str:
+    """Human weekday summary in ``en`` (default) or ``es``."""
     if not days:
         return ""
-    labels = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
+    is_es = (lang or "").strip().lower().startswith("es")
+    labels = (
+        ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
+        if is_es
+        else ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    )
     if len(days) == 7:
-        return "cualquier día"
+        return "cualquier día" if is_es else "any day"
     if days == (5, 6):
-        return "fin de semana"
+        return "fin de semana" if is_es else "weekend"
     if days == (0, 1, 2, 3, 4):
-        return "lun-vie"
+        return "lun-vie" if is_es else "Mon-Fri"
     contiguous = all((days[i + 1] - days[i]) == 1 for i in range(len(days) - 1))
     if contiguous:
         return f"{labels[days[0]]}-{labels[days[-1]]}"

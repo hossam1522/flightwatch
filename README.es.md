@@ -79,6 +79,7 @@ Una clave desconocida es un error, con sugerencia: `maxprice` → *"did you mean
 Configura el canal que quieras por variables de entorno:
 
 - **Telegram**: `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`
+- **Idioma del bot**: `FLIGHTWATCH_LANG=es` (el bot habla inglés por defecto; `es` lo pasa a español)
 - **ntfy**: `NTFY_TOPIC` (y opcionalmente `NTFY_SERVER`, `NTFY_TOKEN`)
 - **Discord**: `DISCORD_WEBHOOK_URL`
 - **Webhook/Slack**: `WEBHOOK_URL`
@@ -132,7 +133,7 @@ Detalles que importan si lo autohospedas:
 
 - **Un proceso, dos hilos**: long polling para las conversaciones y un hilo que cada minuto revisa los chats a los que les toca.
 - **Cada chat, aislado**: las suscripciones viven en `bot-data/bot.sqlite3`; el historial y el dedupe de precios, en `bot-data/chats/<chat_id>.sqlite3`. Dos personas vigilando la misma ruta no comparten estado.
-- **Avisos en español**, CLI en inglés por defecto.
+- **Inglés por defecto, español con `FLIGHTWATCH_LANG=es`**: el bot habla inglés por defecto; `FLIGHTWATCH_LANG=es` lo cambia a español (avisos e interfaz). Las descripciones de los comandos en el menú de Telegram se configuran en BotFather, no desde este código.
 - **Nada se pierde**: una alerta solo se marca como enviada cuando un canal la acepta; si Telegram falla, se reintenta en el siguiente ciclo.
 
 ## Gratis cada dos horas

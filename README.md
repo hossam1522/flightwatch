@@ -191,6 +191,7 @@ Set whichever you want; every configured channel gets the alert, and one failing
 | Channel | Environment |
 |---|---|
 | Telegram | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` |
+| Telegram bot UI | `FLIGHTWATCH_LANG` (`en` default, `es` for Spanish) |
 | ntfy | `NTFY_TOPIC`, optionally `NTFY_SERVER`, `NTFY_TOKEN` |
 | Discord | `DISCORD_WEBHOOK_URL` |
 | Generic webhook / Slack | `WEBHOOK_URL` (POSTs `{"text": ...}`) |
@@ -253,7 +254,7 @@ Design notes that matter when you self-host it:
 
 - **One process, two threads.** Long polling for conversations, a scheduler thread that wakes every minute and checks the chats whose interval elapsed.
 - **Per-chat isolation.** Subscriptions live in `bot-data/bot.sqlite3`; fare history and alert dedupe live in `bot-data/chats/<chat_id>.sqlite3`. Two users watching the same route never share alert state, and no watch name leaks into another chat.
-- **Alerts in Spanish, CLI in English.** Rendering is localised (`lang="es"` for the bot); the CLI and webhooks stay English by default.
+- **Bilingual UI (English default).** The bot speaks English by default; `FLIGHTWATCH_LANG=es` switches it to Spanish (both UI and alerts). Command descriptions shown in Telegram's menu are set in BotFather, not by this code.
 - **Failures don't go silent.** An alert is only marked as announced when a channel accepted it, so a Telegram outage means a retry next cycle, not a lost fare.
 - **Quiet hours mute, they never hold.** `QUIET_HOURS=23-8` sends alerts with `disable_notification`, so a 4 a.m. fare is delivered instantly and silently — holding it until morning would cost the deal, and anyone who wants silence can mute the chat in Telegram.
 - **"Still looking".** A chat whose alerts have not fired in a week gets one message with the best price seen so far — silence reads as broken.

@@ -71,7 +71,7 @@ def run(
                 if not reachable(watch, started.date()):
                     log.info("skipping %s: window outside the providers' horizon", watch.name)
                     continue
-                log.info("multi-city %s (%s)", watch.name, watch.route_label)
+                log.info("multi-city %s (%s)", watch.name, watch.route_label())
                 combined, leg_errors = _collect_multi_city(watch, env=env)
                 result.fares_seen += len(combined)
                 result.errors.extend(leg_errors)
@@ -87,7 +87,7 @@ def run(
             if not reachable(watch, started.date()):
                 log.info("skipping %s: window outside the providers' horizon", watch.name)
                 continue
-            log.info("watching %s (%s)", watch.name, watch.route_label)
+            log.info("watching %s (%s)", watch.name, watch.route_label())
             fares, errors = _collect(watch, env=env)
             result.fares_seen += len(fares)
             result.errors.extend(errors)

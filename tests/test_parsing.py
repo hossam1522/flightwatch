@@ -36,12 +36,12 @@ class PriceTest(unittest.TestCase):
         self.assertEqual(parsing.parse_price("no importa"), (None, None))
 
     def test_errors_are_explained(self) -> None:
-        value, error = parsing.parse_price("abc")
+        value, error = parsing.parse_price("abc", lang="es")
         self.assertIsNone(value)
         self.assertIn("número", error or "")
-        value, error = parsing.parse_price("-3")
+        value, error = parsing.parse_price("-3", lang="es")
         self.assertIn("mayor que cero", error or "")
-        value, error = parsing.parse_price("99999")
+        value, error = parsing.parse_price("99999", lang="es")
         self.assertIn("altísimo", error or "")
 
 
@@ -49,7 +49,7 @@ class FormatTest(unittest.TestCase):
     def test_money_and_months(self) -> None:
         self.assertEqual(parsing.fmt_price(Decimal("45.00")), "45 €")
         self.assertEqual(parsing.fmt_price(Decimal("44.98")), "44,98 €")
-        self.assertEqual(parsing.month_label("2027-03"), "mar 2027")
+        self.assertEqual(parsing.month_label("2027-03", lang="es"), "mar 2027")
 
 
 class WindowTest(unittest.TestCase):

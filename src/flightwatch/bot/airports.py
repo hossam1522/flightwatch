@@ -274,6 +274,124 @@ _AIRPORTS: dict[str, tuple[str, str]] = {
     "AKL": ("Auckland", ""),
 }
 
+# English city names only where they differ from the Spanish table above.
+_EN_CITY: dict[str, str] = {
+    "AGP": "Malaga",
+    "SVQ": "Seville",
+    "EAS": "San Sebastian",
+    "LEI": "Almeria",
+    "RJL": "Logrono",
+    "LIS": "Lisbon",
+    "OPO": "Porto",
+    "CDG": "Paris",
+    "ORY": "Paris",
+    "BVA": "Paris",
+    "NCE": "Nice",
+    "MRS": "Marseille",
+    "BOD": "Bordeaux",
+    "SXB": "Strasbourg",
+    "FCO": "Rome",
+    "CIA": "Rome",
+    "MXP": "Milan",
+    "LIN": "Milan",
+    "BGY": "Milan",
+    "VCE": "Venice",
+    "TSF": "Venice",
+    "BLQ": "Bologna",
+    "FLR": "Florence",
+    "NAP": "Naples",
+    "TRN": "Turin",
+    "GOA": "Genoa",
+    "LHR": "London",
+    "LGW": "London",
+    "STN": "London",
+    "LTN": "London",
+    "LCY": "London",
+    "SEN": "London",
+    "MAN": "Manchester",
+    "EDI": "Edinburgh",
+    "DUB": "Dublin",
+    "FRA": "Frankfurt",
+    "MUC": "Munich",
+    "BER": "Berlin",
+    "HAM": "Hamburg",
+    "CGN": "Cologne",
+    "NUE": "Nuremberg",
+    "VIE": "Vienna",
+    "SZG": "Salzburg",
+    "ZRH": "Zurich",
+    "GVA": "Geneva",
+    "BSL": "Basel",
+    "AMS": "Amsterdam",
+    "BRU": "Brussels",
+    "LUX": "Luxembourg",
+    "CPH": "Copenhagen",
+    "ARN": "Stockholm",
+    "GOT": "Gothenburg",
+    "KEF": "Reykjavik",
+    "TLL": "Tallinn",
+    "VNO": "Vilnius",
+    "WAW": "Warsaw",
+    "KRK": "Krakow",
+    "WRO": "Wroclaw",
+    "PRG": "Prague",
+    "OTP": "Bucharest",
+    "SOF": "Sofia",
+    "BEG": "Belgrade",
+    "LJU": "Ljubljana",
+    "SKP": "Skopje",
+    "ATH": "Athens",
+    "SKG": "Thessaloniki",
+    "HER": "Heraklion",
+    "RHO": "Rhodes",
+    "IST": "Istanbul",
+    "SAW": "Istanbul",
+    "ADB": "Izmir",
+    "LCA": "Larnaca",
+    "PFO": "Paphos",
+    "TNG": "Tangier",
+    "TUN": "Tunis",
+    "ALG": "Algiers",
+    "ORN": "Oran",
+    "CAI": "Cairo",
+    "HRG": "Hurghada",
+    "SSH": "Sharm el-Sheikh",
+    "AMM": "Amman",
+    "DXB": "Dubai",
+    "AUH": "Abu Dhabi",
+    "RUH": "Riyadh",
+    "JED": "Jeddah",
+    "MCT": "Muscat",
+    "MRU": "Mauritius",
+    "CPT": "Cape Town",
+    "JNB": "Johannesburg",
+    "ADD": "Addis Ababa",
+    "ABJ": "Abidjan",
+    "ACC": "Accra",
+    "JFK": "New York",
+    "EWR": "New York",
+    "LAX": "Los Angeles",
+    "MEX": "Mexico City",
+    "CUN": "Cancun",
+    "BOG": "Bogota",
+    "SCL": "Santiago",
+    "GIG": "Rio de Janeiro",
+    "HAV": "Havana",
+    "PTY": "Panama City",
+    "NRT": "Tokyo",
+    "HND": "Tokyo",
+    "ICN": "Seoul",
+    "PEK": "Beijing",
+    "PVG": "Shanghai",
+    "TPE": "Taipei",
+    "SIN": "Singapore",
+    "CGK": "Jakarta",
+    "HAN": "Hanoi",
+    "BOM": "Mumbai",
+    "MLE": "Maldives",
+    "SYD": "Sydney",
+}
+
 # Extra words people use that are not the city name.
 _ALIASES = {
     "malaga": "AGP",
@@ -323,8 +441,13 @@ def _build_index() -> None:
     for code, (city, airport) in _AIRPORTS.items():
         _INDEX.setdefault(code.lower(), code)
         _INDEX.setdefault(_fold(city), code)
+        en_city = _EN_CITY.get(code)
+        if en_city:
+            _INDEX.setdefault(_fold(en_city), code)
         if airport:
             _INDEX.setdefault(f"{_fold(city)} {_fold(airport)}", code)
+            if en_city:
+                _INDEX.setdefault(f"{_fold(en_city)} {_fold(airport)}", code)
             _INDEX.setdefault(_fold(airport), code)
     for alias, code in _ALIASES.items():
         _INDEX[_fold(alias)] = code
@@ -333,7 +456,9 @@ def _build_index() -> None:
 _build_index()
 
 
-def resolve_airport(text: str, *, prefix: bool = True, raw: bool = True) -> tuple[str, str] | None:
+def resolve_airport(
+    text: str, *, prefix: bool = True, raw: bool = True, lang: str = "en"
+) -> tuple[str, str] | None:
     """Return ``(IATA, "City (Airport)")`` for a code, city or airport name.
 
     With ``prefix=False`` only an exact city, airport or code matches, which is what
@@ -353,8 +478,7 @@ def resolve_airport(text: str, *, prefix: bool = True, raw: bool = True) -> tupl
         upper = text.strip().upper()
         if len(upper) == 3 and upper.isalpha():
             return upper, upper
-    return None if code is None else (code, format_airport(code))
-    return code, format_airport(code)
+    return None if code is None else (code, format_airport(code, lang=lang))
 
 
 def _alias_hits(query: str) -> list[str]:
@@ -375,13 +499,16 @@ def _fuzzy_cities(query: str, *, limit: int) -> list[str]:
     that serves it (all six Londons).
     """
     best: dict[str, float] = {}
-    for city, _airport in _AIRPORTS.values():
-        city_key = _fold(city)
-        direct = difflib.SequenceMatcher(None, query, city_key).ratio()
-        anagram = difflib.SequenceMatcher(None, sorted(query), sorted(city_key)).ratio()
-        score = max(direct, anagram * 0.95)
-        if score > best.get(city_key, 0.0):
-            best[city_key] = score
+    for code, (city, _airport) in _AIRPORTS.items():
+        for name in (city, _EN_CITY.get(code, "")):
+            if not name:
+                continue
+            city_key = _fold(name)
+            direct = difflib.SequenceMatcher(None, query, city_key).ratio()
+            anagram = difflib.SequenceMatcher(None, sorted(query), sorted(city_key)).ratio()
+            score = max(direct, anagram * 0.95)
+            if score > best.get(city_key, 0.0):
+                best[city_key] = score
     if len(query) < 4:
         return []
     ranked = sorted(best.items(), key=lambda item: item[1], reverse=True)
@@ -393,13 +520,13 @@ def _fuzzy_cities(query: str, *, limit: int) -> list[str]:
         code
         for name in names
         for code, (city, _airport) in _AIRPORTS.items()
-        if _fold(city) == name
+        if _fold(city) == name or _fold(_EN_CITY.get(code, "")) == name
     ]
 
 
-def search_airports(text: str, *, limit: int = 8) -> list[tuple[str, str]]:
+def search_airports(text: str, *, limit: int = 8, lang: str = "en") -> list[tuple[str, str]]:
     """Ranked matches for a partial query: exact city first, then prefixes, then substrings."""
-    return [(code, label) for code, label, _kind in rank_airports(text, limit=limit)]
+    return [(code, label) for code, label, _kind in rank_airports(text, limit=limit, lang=lang)]
 
 
 def alias_is_guess(text: str, code: str) -> bool:
@@ -411,11 +538,16 @@ def alias_is_guess(text: str, code: str) -> bool:
     codes = {candidate for alias, candidate in _ALIASES.items() if _fold(alias) == key}
     if code.upper() not in codes:
         return False
-    city = _fold(_AIRPORTS.get(code.upper(), ("", ""))[0])
-    return not (city.startswith(key) or key in city)
+    city_es = _fold(_AIRPORTS.get(code.upper(), ("", ""))[0])
+    city_en = _fold(_EN_CITY.get(code.upper(), ""))
+    return not (
+        city_es.startswith(key)
+        or key in city_es
+        or (city_en and (city_en.startswith(key) or key in city_en))
+    )
 
 
-def rank_airports(text: str, *, limit: int = 8) -> list[tuple[str, str, str]]:
+def rank_airports(text: str, *, limit: int = 8, lang: str = "en") -> list[tuple[str, str, str]]:
     """Same as :func:`search_airports` but tags each hit as exact/prefix/alias/fuzzy.
 
     The chat wants the distinction: a prefix hit ("Mal" → Málaga) deserves to be
@@ -429,14 +561,16 @@ def rank_airports(text: str, *, limit: int = 8) -> list[tuple[str, str, str]]:
     prefix: list[str] = []
     substring: list[str] = []
     for code, (city, airport) in _AIRPORTS.items():
-        city_key = _fold(city)
+        city_es = _fold(city)
+        city_en = _fold(_EN_CITY.get(code, ""))
+        city_keys = [city_es] + ([city_en] if city_en and city_en != city_es else [])
         airport_key = _fold(airport) if airport else ""
         code_key = code.lower()
-        if query in {city_key, code_key, airport_key}:
+        if query in {*city_keys, code_key, airport_key}:
             exact.append(code)
-        elif city_key.startswith(query) or code_key.startswith(query):
+        elif any(k.startswith(query) for k in city_keys) or code_key.startswith(query):
             prefix.append(code)
-        elif query in city_key or (airport_key and query in airport_key):
+        elif any(query in k for k in city_keys) or (airport_key and query in airport_key):
             substring.append(code)
     ranked = [(code, "exact") for code in exact]
     ranked += [(code, "prefix") for code in prefix]
@@ -449,15 +583,19 @@ def rank_airports(text: str, *, limit: int = 8) -> list[tuple[str, str, str]]:
     for code, kind in ranked:
         if code not in seen:
             seen.append(code)
-            out.append((code, f"{format_airport(code)} · {code}", kind))
+            out.append((code, f"{format_airport(code, lang=lang)} · {code}", kind))
     return out[:limit]
 
 
-def format_airport(code: str) -> str:
-    entry = _AIRPORTS.get(code.upper())
+def format_airport(code: str, *, lang: str = "en") -> str:
+    """Format an IATA code as ``City (Airport)`` in ``en`` (default) or ``es``."""
+    upper = code.upper()
+    entry = _AIRPORTS.get(upper)
     if entry is None:
-        return code.upper()
+        return upper
     city, airport = entry
+    if not (lang or "").strip().lower().startswith("es"):
+        city = _EN_CITY.get(upper, city)
     return f"{city} ({airport})" if airport else city
 
 

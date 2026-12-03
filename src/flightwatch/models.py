@@ -39,8 +39,9 @@ def fmt_money(value: Decimal, currency: str = "EUR") -> str:
 
 def fmt_date(value: date, lang: str = "en") -> str:
     """Format a date as ``Fri 12 Feb 2027`` / ``vie 12 feb 2027``."""
-    weekdays = WEEKDAYS.get(lang, WEEKDAYS["en"])
-    months = MONTHS.get(lang, MONTHS["en"])
+    norm = "es" if (lang or "").strip().lower().startswith("es") else "en"
+    weekdays = WEEKDAYS[norm]
+    months = MONTHS[norm]
     return f"{weekdays[value.weekday()]} {value.day} {months[value.month - 1]} {value.year}"
 
 
@@ -131,24 +132,27 @@ class Watch:
     def anywhere(self) -> bool:
         return not self.destinations
 
-    @property
-    def route_label(self) -> str:
+    def route_label(self, *, lang: str = "en") -> str:
+        """Human route summary, localised without altering separators."""
+        is_es = (lang or "").strip().lower().startswith("es")
         origins = "/".join(self.origins)
         if self.destinations:
             destinations = "/".join(self.destinations)
         elif self.destination_country:
-            destinations = country_name(self.destination_country)
+            destinations = country_name(self.destination_country, lang=lang)
         else:
-            destinations = "anywhere"
+            destinations = "donde sea" if is_es else "anywhere"
         label = f"{origins} → {destinations}"
         if self.legs:
             return " → ".join(self.legs)
         if self.return_from:
-            label += f" (vuelta desde {self.return_from})"
+            back = "vuelta desde" if is_es else "return from"
+            label += f" ({back} {self.return_from})"
         if self.depart_weekdays:
             from .weekdays import format_weekdays
 
-            label += f" · sale {format_weekdays(self.depart_weekdays)}"
+            departs = "sale" if is_es else "departs"
+            label += f" · {departs} {format_weekdays(self.depart_weekdays, lang=lang)}"
         return label
 
     def allows(self, fare: Fare) -> bool:
