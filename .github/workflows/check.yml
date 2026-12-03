@@ -22,6 +22,11 @@ concurrency:
 jobs:
   check:
     name: watch fares
+    # Off in a fresh clone/fork: the schedule only runs once the owner creates
+    # the repository variable FLIGHTWATCH_ENABLED=true and the channel secrets.
+    # Without this guard every fork would go red every two hours for lack of a
+    # notification channel, which teaches people to ignore the Actions tab.
+    if: vars.FLIGHTWATCH_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

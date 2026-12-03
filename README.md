@@ -264,7 +264,8 @@ Design notes that matter when you self-host it:
 
 1. Fork the repo.
 2. Add secrets under **Settings → Secrets and variables → Actions**: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (or `NTFY_TOPIC`, …).
-3. Edit `config.toml`, commit, done. [`.github/workflows/check.yml`](.github/workflows/check.yml) runs every two hours and on demand.
+3. Create a repository **variable** `FLIGHTWATCH_ENABLED` set to `true` — the schedule is inert until you do, so no fork starts burning runs or failing.
+4. Edit `config.toml`, commit, done. [`.github/workflows/check.yml`](.github/workflows/check.yml) then runs every two hours and on demand.
 
 State is carried between runs by `actions/cache`, so dedupe and price history survive. Prefer your own box? One cron line:
 

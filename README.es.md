@@ -139,7 +139,8 @@ Detalles que importan si lo autohospedas:
 
 1. Haz fork del repo.
 2. Añade los secretos en **Settings → Secrets and variables → Actions**.
-3. Edita `config.toml` y haz commit. El workflow `check.yml` se ejecuta cada dos horas y a mano.
+3. Crea la **variable** de repositorio `FLIGHTWATCH_ENABLED` con valor `true`: hasta entonces el schedule no hace nada, así ningún fork empieza a fallar cada dos horas.
+4. Edita `config.toml` y haz commit. El workflow `check.yml` se ejecuta cada dos horas y a mano.
 
 El historial viaja entre ejecuciones en la caché de Actions, así que los duplicados siguen filtrados.
 
