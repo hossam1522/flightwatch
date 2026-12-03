@@ -5,6 +5,7 @@ from __future__ import annotations
 from .amadeus import AmadeusProvider
 from .base import Provider, ProviderError, google_flights_url
 from .googleflights import GoogleFlightsProvider
+from .googleflights_web import GoogleFlightsWebProvider
 from .ryanair import RyanairProvider
 from .travelpayouts import TravelpayoutsProvider
 
@@ -15,6 +16,7 @@ PROVIDERS: dict[str, type[Provider]] = {
         TravelpayoutsProvider,
         AmadeusProvider,
         GoogleFlightsProvider,
+        GoogleFlightsWebProvider,
     )
 }
 
@@ -33,6 +35,7 @@ __all__ = [
     "PROVIDERS",
     "AmadeusProvider",
     "GoogleFlightsProvider",
+    "GoogleFlightsWebProvider",
     "Provider",
     "ProviderError",
     "RyanairProvider",

@@ -246,7 +246,10 @@ def _collect(watch: Watch, *, env: Mapping[str, str] | None) -> tuple[list[Fare]
             )
             log.warning("%s/%s skipped: not licensed for commercial use", watch.name, name)
             continue
-        provider: Provider = provider_cls(env=env)
+        # The provider gets the merged env, not the caller's partial dict:
+        # `env=` is a set of overrides, and dropping the process environment
+        # silently hides every token configured there.
+        provider: Provider = provider_cls(env=resolved_env)
         try:
             effective_ttl = provider_cls.cache_ttl or ttl
             found = cache.search(provider, watch, ttl=effective_ttl)

@@ -234,7 +234,7 @@ class BotTest(unittest.TestCase):
         self.tap("f:trip:one")
         self.tap("save")
         watch = self.bot.store.watches(CHAT)[0].watch
-        self.assertEqual(watch.providers, ("ryanair", "travelpayouts"))
+        self.assertEqual(watch.providers, ("ryanair", "travelpayouts", "googleflights_web"))
 
     def test_anywhere_and_no_budget(self) -> None:
         self.say("/new")

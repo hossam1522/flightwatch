@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS watches (
 """
 
 DEFAULT_INTERVAL_MINUTES = 120
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def _version(db: sqlite3.Connection) -> int:
@@ -80,7 +80,25 @@ def _migrate_users_source(db: sqlite3.Connection) -> None:
         db.execute("ALTER TABLE users ADD COLUMN source TEXT")
 
 
-MIGRATIONS: dict[int, Callable[[sqlite3.Connection], None]] = {2: _migrate_users_source}
+def _migrate_watches_googleflights_web(db: sqlite3.Connection) -> None:
+    """v3: append googleflights_web to every stored watch's providers if missing."""
+    rows = db.execute("SELECT chat_id, watch_id, spec FROM watches").fetchall()
+    for row in rows:
+        data = json.loads(row["spec"])
+        providers = list(data.get("providers") or ["ryanair"])
+        if "googleflights_web" not in providers:
+            providers.append("googleflights_web")
+            data["providers"] = providers
+            db.execute(
+                "UPDATE watches SET spec = ? WHERE chat_id = ? AND watch_id = ?",
+                (json.dumps(data, ensure_ascii=False), row["chat_id"], row["watch_id"]),
+            )
+
+
+MIGRATIONS: dict[int, Callable[[sqlite3.Connection], None]] = {
+    2: _migrate_users_source,
+    3: _migrate_watches_googleflights_web,
+}
 
 
 @dataclass(frozen=True, slots=True)

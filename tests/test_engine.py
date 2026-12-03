@@ -57,6 +57,24 @@ class EngineTest(unittest.TestCase):
     def run_once(self, **kwargs: object):
         return engine.run(self.config, transports=[self.transport], env={}, **kwargs)
 
+    def test_providers_see_the_process_environment_not_just_the_overrides(self) -> None:
+        seen: dict[str, str] = {}
+
+        class EnvProbe(Provider):
+            name = "envprobe"
+
+            def search(self, watch):  # noqa: ARG002 - the test only inspects env
+                seen.update(self.env)
+                return []
+
+        watch = make_watch(providers=("envprobe",))
+        with (
+            patch.dict(PROVIDERS, {"envprobe": EnvProbe}),
+            patch.dict(os.environ, {"GFWEB_MAX_REQUESTS": "7"}),
+        ):
+            engine.current(watch, env={"CACHE_TTL_SECONDS": "0"})
+        self.assertEqual(seen.get("GFWEB_MAX_REQUESTS"), "7")
+
     # -- alerting policy ---------------------------------------------------
     def test_first_match_is_announced_and_delivered(self) -> None:
         result = self.run_once()

@@ -436,10 +436,10 @@ class Bot:
         )
 
     def _providers(self) -> tuple[str, ...]:
-        """Ryanair always; Travelpayouts joins in as soon as its token exists."""
+        """Ryanair and Google Flights web always; Travelpayouts joins when configured."""
         if self.env.get("TRAVELPAYOUTS_TOKEN"):
-            return ("ryanair", "travelpayouts")
-        return ("ryanair",)
+            return ("ryanair", "travelpayouts", "googleflights_web")
+        return ("ryanair", "googleflights_web")
 
     # -- watch management --------------------------------------------------
     def _list(self, chat_id: int) -> None:

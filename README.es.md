@@ -9,7 +9,7 @@ Sin dependencias. Sin scraping de HTML. Sin clave de API para empezar. Gratis en
 ## Por qué
 
 - **Cero dependencias**: `tomllib`, `sqlite3`, `urllib`, `argparse`. Nada que instalar ni que se rompa.
-- **Sin clave para empezar**: el proveedor de Ryanair usa el mismo JSON público que su web. Travelpayouts (token gratis) es el opcional que merece la pena; Amadeus cerró el alta self-service en julio de 2026.
+- **Sin clave para empezar**: el proveedor de Ryanair usa el mismo JSON público que su web, y `googleflights_web` (gratis, sin clave) scrapea la página pública de Google Flights (~1 petición por fecha muestreada, caché de 12 h, solo uso personal). Travelpayouts (token gratis) es el opcional que merece la pena; Amadeus cerró el alta self-service en julio de 2026.
 - **Datos de Travelpayouts**: es la caché de Aviasales (precios encontrados por sus usuarios en los últimos 2-7 días), de todas las aerolíneas, con la agencia que los encontró en el campo `gate` (Kiwi.com, Clickavia, Tickets…). **No** es el inventario de Skyscanner ni de Kiwi. "Donde sea" funciona, pero solo a corto plazo.
 - **Se acuerda de todo**: precios y avisos en SQLite, así que te dice *"mínimo de los últimos 21 días"*, no lo mismo seis veces al día.
 - **Calendario completo**: para una ruta concreta pide a Ryanair **todos los días del mes** (28 tarifas), no las cuatro que devuelve el endpoint de "mejores". "Cualquier día de febrero por menos de 50 €" ve febrero entero.

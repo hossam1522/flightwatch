@@ -434,7 +434,10 @@ def apply_callback(draft: Draft, data: str) -> tuple[Draft, str | None]:
         return draft, None
 
     if data == "cal:open" and draft.step == "month":
-        draft.cal_month = draft.month or date.today().strftime("%Y-%m")
+        # Leave cal_month unset when no month was chosen: the grid then falls back
+        # to the `today` it is rendered with, not to the wall clock, so the first
+        # month shown is the one the conversation is working from.
+        draft.cal_month = draft.month or None
         draft.cal_start = None
         draft.step = "calendar"
         return draft, None

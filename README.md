@@ -179,6 +179,7 @@ Unknown keys are a hard error, with a suggestion: `maxprice` → *"did you mean 
 | Name | Key | Coverage | Status |
 |---|---|---|---|
 | `ryanair` | none | Live Ryanair fares: **every day of the month** for a known route, cheapest-50 for "anywhere" | Live, exercised in CI fixtures |
+| `googleflights_web` | none | All airlines (Google Flights): ~1 request per sampled date | Free, no key, scrapes the public Google Flights page, 12 h cache, personal use only |
 | `travelpayouts` | `TRAVELPAYOUTS_TOKEN` | Cached fares, all airlines, also "anywhere" | Free token, 300 req/min, data 2–7 days old |
 | `amadeus` | `AMADEUS_CLIENT_ID`, `AMADEUS_CLIENT_SECRET` | Amadeus Self-Service offers | Legacy: signups closed in July 2026, kept for existing keys |
 
@@ -310,7 +311,7 @@ src/flightwatch/
   engine.py         fetch → filter → rank → decide → notify → record
   store.py          SQLite: fares, alerts, runs
   notify.py         plain-text rendering (EN/ES), chunking, channel fan-out
-  providers/        ryanair.py, travelpayouts.py, amadeus.py, base.py
+  providers/        ryanair.py, googleflights_web.py, googleflights.py, travelpayouts.py, amadeus.py, base.py
   cache.py          TTL cache shared by every chat (provider answers, 15 min)
   weekdays.py       "lun-jue", "finde", "vie-lun" — ranges that wrap midnight
   corridors.py      classic overland hops (Praga–Viena–Budapest…)

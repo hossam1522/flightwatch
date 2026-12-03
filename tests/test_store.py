@@ -107,4 +107,4 @@ class SchemaVersionTest(unittest.TestCase):
             store.close()
 
             bot = BotStore(root / "bot.sqlite3")
-            self.assertEqual(bot.schema_version(), 2)
+            self.assertEqual(bot.schema_version(), 3)
