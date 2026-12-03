@@ -39,8 +39,8 @@ dependencies = []
 dev = ["ruff>=0.6"]
 
 [project.urls]
-Homepage = "https://github.com/hossam/flightwatch"
-Issues = "https://github.com/hossam/flightwatch/issues"
+Homepage = "https://github.com/hossam1522/flightwatch"
+Issues = "https://github.com/hossam1522/flightwatch/issues"
 
 [project.scripts]
 flightwatch = "flightwatch.cli:main"

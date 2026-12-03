@@ -2,9 +2,9 @@
 
 **Watch a route, not a browser tab.** Define the airports, an approximate date window and the price you are willing to pay — FlightWatch checks it on a schedule and messages you when a fare shows up.
 
-Zero dependencies. No scraping. No API key needed to start. Runs for free on GitHub Actions.
+Zero dependencies. No API key needed to start. Runs for free on GitHub Actions.
 
-[![tests](https://github.com/hossam/flightwatch/actions/workflows/tests.yml/badge.svg)](https://github.com/hossam/flightwatch/actions/workflows/tests.yml)
+[![tests](https://github.com/hossam1522/flightwatch/actions/workflows/tests.yml/badge.svg)](https://github.com/hossam1522/flightwatch/actions/workflows/tests.yml)
 [![python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)](pyproject.toml)
 [![dependencies](https://img.shields.io/badge/runtime%20dependencies-0-brightgreen)](pyproject.toml)
 [![license](https://img.shields.io/badge/license-MIT-black)](LICENSE)
@@ -17,6 +17,7 @@ Most of them want a subscription, an account, or your email. This one is a few t
 
 - **No dependencies.** `tomllib`, `sqlite3`, `urllib`, `argparse`. Nothing to `pip install`, nothing to break.
 - **No key to get started.** The Ryanair provider calls the same public JSON endpoint their own website uses. Add Travelpayouts (free token) when you want more airlines.
+- **Optional scraping, clearly labelled.** `googleflights_web` reads the public Google Flights result page for the airlines Ryanair and Travelpayouts miss: no key, one request per sampled date, a 12 h cache and a per-run request cap. It is someone else's page, so: personal use, polite by default, and the first thing to disable if it ever breaks.
 - **It remembers.** Fares and alerts live in SQLite, so you get *"lowest price in 21 days"*, not the same fare six times a day.
 - **Runs free.** One GitHub Actions workflow, state cached between runs, alerts over Telegram/ntfy/Discord/webhook.
 - **Or run it as a Telegram bot.** `flightwatch bot` gives every user a private chat: create alerts with buttons, `/interval` to choose how often, alerts pushed to the chat. Self-hosted, one process, no web server.
@@ -56,7 +57,7 @@ Details, data model and the alert policy: [docs/ARCHITECTURE.md](docs/ARCHITECTU
 ## Quickstart
 
 ```bash
-git clone https://github.com/hossam/flightwatch
+git clone https://github.com/hossam1522/flightwatch
 cd flightwatch
 
 pip install -e .                    # or: pipx install .
@@ -318,7 +319,7 @@ src/flightwatch/
   countries.py      ~30 countries → their airports
   bot/              api.py, app.py, flow.py (steps), draft.py, parsing.py,
                     places.py, calendar.py, storage.py, airports.py
-tests/              285 tests, fixtures captured from the real API, fake Telegram server
+tests/              297 tests, fixtures captured from the real API, fake Telegram server
 docs/ARCHITECTURE.md
 ```
 
@@ -335,9 +336,9 @@ Most of that 29 MB is the CPython interpreter itself. Requests are sequential on
 ## Development
 
 ```bash
-python -m unittest discover -s tests -t . -v   # 285 tests, no dependencies
+python -m unittest discover -s tests -t . -v   # 297 tests, no dependencies
 mypy                                            # types, clean
-coverage run -m unittest discover -s tests -t . && coverage report   # 86%
+coverage run -m unittest discover -s tests -t . && coverage report   # 87%
 ruff check .                                   # lint
 ruff format --check .
 ```
@@ -356,6 +357,7 @@ The suite never touches the network: provider payloads are recorded fixtures, HT
 
 ## Roadmap
 
+- [x] Google Flights through its public result page (free, no key)
 - [ ] More sources (Vueling, easyJet, Kiwi) behind the same `Provider` contract
 - [ ] `flightwatch watch` — a foreground loop with a `--interval` flag
 - [ ] Optional CSV export of price history
@@ -365,7 +367,7 @@ The suite never touches the network: provider payloads are recorded fixtures, HT
 
 MIT — see [LICENSE](LICENSE).
 
-*Not affiliated with Ryanair, Travelpayouts or Amadeus. Providers' terms of use are your responsibility; this tool is built for low-frequency personal monitoring.*
+*Not affiliated with Ryanair, Travelpayouts, Google or Amadeus. Providers' terms of use are your responsibility; this tool is built for low-frequency personal monitoring.*
 
 Data the bot stores, and how to delete it: [docs/PRIVACY.md](docs/PRIVACY.md).
 

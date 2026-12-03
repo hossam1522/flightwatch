@@ -2,7 +2,7 @@
 
 **Vigila una ruta, no una pestaña del navegador.** Le dices los aeropuertos, una ventana de fechas aproximada y el precio que estás dispuesto a pagar; FlightWatch lo comprueba cada pocas horas y te avisa cuando aparece algo.
 
-Sin dependencias. Sin scraping de HTML. Sin clave de API para empezar. Gratis en GitHub Actions.
+Sin dependencias. Sin clave de API para empezar. Gratis en GitHub Actions.
 
 [English README](README.md) · [Arquitectura](docs/ARCHITECTURE.md)
 
@@ -18,7 +18,7 @@ Sin dependencias. Sin scraping de HTML. Sin clave de API para empezar. Gratis en
 ## Arranque rápido
 
 ```bash
-git clone https://github.com/hossam/flightwatch && cd flightwatch
+git clone https://github.com/hossam1522/flightwatch && cd flightwatch
 pip install -e .                    # o: pipx install .
 flightwatch init                    # crea config.toml
 $EDITOR config.toml                 # rutas, fechas y precio máximo
@@ -172,7 +172,7 @@ Códigos de salida: `0` todo bien, `1` error, `2` hay avisos (útil en scripts).
 
 - Los precios son **por persona**, tal y como los da el proveedor. Sin conversión de divisa ni equipaje.
 - No reserva: cada aviso lleva un enlace a Google Flights.
-- El endpoint de Ryanair es público pero no documentado; úsalo con cabeza (cada horas, no cada segundo) y para uso personal.
-- Tests: `python -m unittest discover -s tests -t . -v` (285 tests, sin red).
+- El endpoint de Ryanair y la página de Google Flights son públicos pero no son una API; úsalos con cabeza (cada horas, no cada segundo) y para uso personal.
+- Tests: `python -m unittest discover -s tests -t . -v` (297 tests, sin red).
 
 Licencia MIT.

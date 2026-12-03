@@ -321,5 +321,9 @@ The three Ryanair fixtures are captured from the live endpoint, which is what ke
 - Travelpayouts serves cached prices; fine for watching, not for last-minute decisions.
 - No currency conversion: if a provider cannot quote in the watch currency, its fares are dropped.
 - The Ryanair endpoint is undocumented. When it changes, only `providers/ryanair.py` needs to change — that is the point of the provider boundary.
+- `googleflights_web` scrapes Google's public result page instead of calling an API. It is the widest-coverage
+  free source and also the most fragile: the `tfs` protobuf is hand-encoded, the page is parsed from a `ds:1`
+  script tag, and a consent cookie is required. Sampling (`GFWEB_SAMPLE_STEP`), a request cap
+  (`GFWEB_MAX_REQUESTS`) and a 12 h cache keep it polite; a failed date is skipped, never fatal.
 - Ryanair round-trip prices are the sum of the two cheapest legs, not a quoted combination (see above).
 - "Anywhere" is capped by Ryanair at 50 fares per window, so an anywhere-watch is a "best of" rather than an exhaustive search.
